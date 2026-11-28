@@ -1,0 +1,92 @@
+---
+name: certgate-mcp-premerge-guard
+description: >-
+  Open-source Agent Skill for Claude Code, Cursor, Codex, and Antigravity to invoke CertGate MCP
+  on Atlassian Forge (rovo:mcp) before merging game assets, shader passes, platform SDK changes,
+  or localization tables into a release branch.
+---
+
+# CertGate MCP — Pre-Merge Game Platform Certification Skill
+
+Use this open-source skill in your IDE coding agent (Claude Code, Cursor, Codex, Antigravity)
+connected to **Atlassian Managed MCP (`https://mcp.atlassian.com/v2/mcp`)** with the **CertGate MCP**
+Forge app (`app.rovo.tag: certgate`) installed on your Jira Cloud site.
+
+## Why This Skill Exists
+
+A single failed Sony PS5 TRC, Xbox XR, Nintendo Lotcheck, or Apple iOS 200 MB cellular OTA
+submission costs game studios **$50,000+ in resubmission/QA burn and 2–4 weeks of launch slip**.
+CertGate MCP runs **100% deterministic TypeScript verification on Atlassian Forge** (`Runs on Atlassian`,
+zero external egress, zero LLM billing) and returns tamper-evident SHA-256 audit digests directly to
+both Jira and your IDE agent.
+
+## Trigger Conditions
+
+Invoke CertGate MCP tools **before** opening or merging a PR that touches any of:
+- Textures, meshes, cinematics, audio banks, or asset bundles (`*.uasset`, `*.unity`, `*.pak`, `*.bank`, `*.bnk`)
+- Shaders / materials (`*.hlsl`, `*.glsl`, `*.shader`, `*.usf`)
+- Platform SDK / save-system / controller / suspend-resume code
+- Localization string tables (`*.csv`, `*.json`, `*.po`, `*.locres`, `*.strings`)
+
+## Deterministic Tool Workflow
+
+### 1. Check Milestone Hardware & OTA Budgets
+Call `certgate` tool **`audit-milestone-budgets`**:
+```json
+{
+  "projectKey": "GAME",
+  "fixVersion": "Patch 1.4.0",
+  "targetPlatforms": "PS5,XBOX_SERIES,SWITCH,IOS,STEAM_DECK"
+}
+```
+- **STOP MERGE** if `overallVerdict === "CERT_REJECT_RISK"` (for example, iOS OTA > 200 MB or Switch VRAM > 3,200 MB).
+- Quote the exact `topOffenders` tickets and negative headroom in your PR review comment.
+
+### 2. Audit Mandatory Platform Certification Gates
+Call `certgate` tool **`evaluate-platform-cert-checklist`**:
+```json
+{
+  "projectKey": "GAME",
+  "fixVersion": "Patch 1.4.0",
+  "platforms": "PS5,XBOX_SERIES,SWITCH,IOS,STEAM_DECK"
+}
+```
+- Verify every blocking rule (`TRC-R4070`, `XR-045`, `LOT-002`, `IOS-OTA-200`, `SDV-001`, etc.) has either `PASS` (verified Jira QA ticket + Confluence sign-off where required) or an active, chain-verified `WAIVED` record.
+- Check `waiverChainIntegrity.valid === true`.
+
+### 3. Validate Localization Placeholders & UI Overflow
+Before committing any edited localization file, extract the changed entries and call
+**`validate-localization-safety`**:
+```json
+{
+  "issueKey": "GAME-104",
+  "requiredLocales": "en,ko,ja,de",
+  "localeEntriesJson": "[{\"key\":\"combat.crit_hit\",\"maxChars\":48,\"translations\":{\"en\":\"{player} dealt {damage} critical damage!\",\"ko\":\"{player}님이 {damage} 치명타 피해를 입혔습니다!\",\"ja\":\"{player}は{damage}の会心ダメージを与えた！\",\"de\":\"{player} verursacht {damage} kritischen Schaden!\"}}]"
+}
+```
+- **STOP COMMIT** on any `PLACEHOLDER_MISMATCH`, `UNBALANCED_MARKUP`, `MISSING_KEY`, or `UI_OVERFLOW_HARD_CAP`.
+
+### 4. Log Explicit Producer Waiver (Human-Approved Only)
+Only after explicit producer sign-off, call **`log-cert-waiver`**:
+```json
+{
+  "projectKey": "GAME",
+  "fixVersion": "Patch 1.4.0",
+  "ruleId": "SDV-001",
+  "approverAccountId": "producer-account-id",
+  "rationale": "Steam Deck launch deferred to Patch 1.4.1 hotfix per Executive Producer sign-off.",
+  "expiresAt": "2026-12-31T23:59:59Z"
+}
+```
+
+### 5. Zero-Friction Demo Seeding (Judges & Sandbox Evaluation)
+If testing on a fresh Jira Cloud demo site, call **`seed-demo-milestone`** with `{"projectKey": "GAME"}`
+to load the deterministic `Patch 1.4.0` multi-platform failure scenario in under 1 second.
+
+## Required PR Footer Format
+
+Include the deterministic receipt from CertGate MCP in every release PR description:
+```text
+[CertGate MCP] FixVersion: Patch 1.4.0 | Budget: CERT_PASS | Cert: CERT_PASS | Locale: CERT_PASS
+[Audit SHA-256] budget=<digest> | cert=<digest> | locale=<digest>
+```
