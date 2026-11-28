@@ -1,0 +1,68 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const memoryKvs = new Map<string, unknown>();
+
+vi.mock('@forge/kvs', () => ({
+  kvs: {
+    get: vi.fn(async (key: string) => memoryKvs.get(key)),
+    set: vi.fn(async (key: string, value: unknown) => {
+      memoryKvs.set(key, value);
+    })
+  }
+}));
+
+import {
+  auditMilestoneBudgetsAction,
+  evaluatePlatformCertChecklistAction,
+  logCertWaiverAction,
+  seedDemoMilestoneAction,
+  validateLocalizationSafetyAction
+} from '../src/actions';
+
+describe('Forge Rovo/MCP action handlers (with mocked Forge KVS)', () => {
+  beforeEach(() => {
+    memoryKvs.clear();
+  });
+
+  it('seeds demo milestone, audits budgets/checklist/locale, and appends a verified waiver chain', async () => {
+    const seeded = await seedDemoMilestoneAction({ projectKey: 'GAME' });
+    expect(seeded.status).toBe('DEMO_SEEDED');
+    expect(seeded.budgetVerdict).toBe('CERT_REJECT_RISK');
+    expect(seeded.certVerdict).toBe('CERT_REJECT_RISK');
+
+    const budgets = await auditMilestoneBudgetsAction({
+      projectKey: 'GAME',
+      fixVersion: 'Patch 1.4.0',
+      targetPlatforms: 'IOS, SWITCH'
+    });
+    expect(budgets.platforms).toHaveLength(2);
+    expect(budgets.overallVerdict).toBe('CERT_REJECT_RISK');
+
+    const locale = await validateLocalizationSafetyAction({
+      issueKey: 'GAME-104'
+    });
+    expect(locale.overallVerdict).toBe('CERT_REJECT_RISK');
+    expect(locale.criticalCount).toBeGreaterThanOrEqual(3);
+
+    const waiverRes = await logCertWaiverAction(
+      {
+        projectKey: 'GAME',
+        fixVersion: 'Patch 1.4.0',
+        ruleId: 'SDV-001',
+        rationale: 'Executive Producer approved Steam Deck glyph hotfix window.'
+      },
+      { accountId: 'acc-ep-007' }
+    );
+    expect(waiverRes.status).toBe('WAIVER_RECORDED');
+    expect(waiverRes.waiver.approverAccountId).toBe('acc-ep-007');
+    expect(waiverRes.chainIntegrity.valid).toBe(true);
+
+    const certAfterWaiver = await evaluatePlatformCertChecklistAction({
+      projectKey: 'GAME',
+      fixVersion: 'Patch 1.4.0',
+      platforms: 'STEAM_DECK'
+    });
+    expect(certAfterWaiver.overallVerdict).toBe('CERT_PASS');
+    expect(certAfterWaiver.waiverChainIntegrity.valid).toBe(true);
+  });
+});

@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildPatch14DemoSeed,
+  extractPlaceholders,
+  findUnbalancedMarkup,
+  validateLocalizationSafety
+} from '../src/engine';
+
+describe('validateLocalizationSafety', () => {
+  it('extracts brace and printf placeholders accurately while ignoring escaped %%', () => {
+    expect(extractPlaceholders('Crit +{0:N0}%! Bonus 100%% for %1$s (%d pts) {hero_name}')).toEqual([
+      '%1$s',
+      '%d',
+      '{0:N0}',
+      '{hero_name}'
+    ]);
+  });
+
+  it('detects unbalanced rich-text markup and permits balanced or self-closing tags', () => {
+    expect(findUnbalancedMarkup('<color=#FF0000><b>Boss</b></color><br/>')).toBeNull();
+    expect(findUnbalancedMarkup('<color=#FF0000>Boss')).toContain('Unclosed');
+    expect(findUnbalancedMarkup('<b>Boss</i>')).toContain('Unexpected closing');
+  });
+
+  it('flags placeholder mismatch, unbalanced markup, newline mismatch, and UI hard-cap overflow in Patch 1.4 demo seed', () => {
+    const seed = buildPatch14DemoSeed('GAME');
+    const entries = seed.localeSamplesByIssue['GAME-104']!;
+    const result = validateLocalizationSafety({
+      issueKey: 'GAME-104',
+      entries
+    });
+
+    expect(result.overallVerdict).toBe('CERT_REJECT_RISK');
+    expect(result.criticalCount).toBeGreaterThanOrEqual(3);
+
+    const codes = result.violations.map((v) => `${v.key}:${v.locale}:${v.code}`);
+    expect(codes).toContain('combat.crit_hit:de:PLACEHOLDER_MISMATCH');
+    expect(codes).toContain('combat.crit_hit:ja:UNBALANCED_MARKUP');
+    expect(codes).toContain('hud.boss_enrage_banner:de:NEWLINE_PARITY_MISMATCH');
+    expect(codes).toContain('hud.boss_enrage_banner:de:UI_OVERFLOW_HARD_CAP');
+  });
+
+  it('returns CERT_PASS on clean multi-locale entries with preserved placeholders and safe lengths', () => {
+    const result = validateLocalizationSafety({
+      issueKey: 'GAME-205',
+      requiredLocales: ['en', 'ko', 'ja', 'de'],
+      entries: [
+        {
+          key: 'shop.bundle_price',
+          maxChars: 48,
+          translations: {
+            en: 'Buy {item} for {price} Gold',
+            ko: '{price} 골드로 {item} 구매',
+            ja: '{item}を{price}ゴールドで購入',
+            de: '{item} für {price} Gold kaufen'
+          }
+        }
+      ]
+    });
+
+    expect(result.overallVerdict).toBe('CERT_PASS');
+    expect(result.violations).toHaveLength(0);
+    expect(result.auditDigest).toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it('flags missing required locale and German >1.35x expansion ceiling warning', () => {
+    const result = validateLocalizationSafety({
+      issueKey: 'GAME-206',
+      requiredLocales: ['en', 'ko', 'de'],
+      entries: [
+        {
+          key: 'menu.settings_audio',
+          translations: {
+            en: 'Master Audio Volume',
+            de: 'Hauptlautstärkeeinstellungen für alle Spielkanäle'
+          }
+        }
+      ]
+    });
+
+    expect(result.overallVerdict).toBe('CERT_REJECT_RISK');
+    expect(result.violations.some((v) => v.locale === 'ko' && v.code === 'MISSING_KEY')).toBe(true);
+    expect(
+      result.violations.some(
+        (v) => v.locale === 'de' && v.code === 'UI_EXPANSION_CEILING_EXCEEDED'
+      )
+    ).toBe(true);
+  });
+});
