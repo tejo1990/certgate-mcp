@@ -13,6 +13,7 @@ import {
   getProjectState,
   seedDemoProjectState
 } from '../storage/certStore';
+import { syncProjectStateWithJira } from '../jira/liveSync';
 
 interface ForgeActionContext {
   accountId?: string;
@@ -73,8 +74,13 @@ export async function auditMilestoneBudgetsAction(payload: {
   targetPlatforms?: string | string[];
 }) {
   const projectKey = payload.projectKey?.trim().toUpperCase() || 'GAME';
-  const state = await getProjectState(projectKey);
-  const fixVersion = payload.fixVersion?.trim() || state.fixVersion;
+  const kvsState = await getProjectState(projectKey);
+  const fixVersion = payload.fixVersion?.trim() || kvsState.fixVersion;
+  const { state, syncMeta } = await syncProjectStateWithJira({
+    projectKey,
+    fixVersion,
+    kvsState
+  });
   const targetPlatforms = payload.targetPlatforms
     ? parsePlatformsParam(payload.targetPlatforms)
     : state.targetPlatforms;
@@ -89,9 +95,10 @@ export async function auditMilestoneBudgetsAction(payload: {
 
   return {
     ...result,
+    jiraSync: syncMeta,
     note:
       state.tickets.length === 0
-        ? 'No budget entries found in Forge KVS yet. Invoke seed-demo-milestone or record ticket budgets from the CertGate Project Page.'
+        ? 'No budget entries found in Jira or Forge KVS yet. Invoke seed-demo-milestone or add budget labels (e.g. vram:+160mb, ota:+92mb) to Jira issues.'
         : undefined
   };
 }
@@ -102,8 +109,13 @@ export async function evaluatePlatformCertChecklistAction(payload: {
   platforms?: string | string[];
 }) {
   const projectKey = payload.projectKey?.trim().toUpperCase() || 'GAME';
-  const state = await getProjectState(projectKey);
-  const fixVersion = payload.fixVersion?.trim() || state.fixVersion;
+  const kvsState = await getProjectState(projectKey);
+  const fixVersion = payload.fixVersion?.trim() || kvsState.fixVersion;
+  const { state, syncMeta } = await syncProjectStateWithJira({
+    projectKey,
+    fixVersion,
+    kvsState
+  });
   const platforms = payload.platforms
     ? parsePlatformsParam(payload.platforms)
     : state.targetPlatforms;
@@ -119,6 +131,7 @@ export async function evaluatePlatformCertChecklistAction(payload: {
   const chainCheck = verifyWaiverChain(state.waivers);
   return {
     ...checklist,
+    jiraSync: syncMeta,
     waiverChainIntegrity: chainCheck
   };
 }

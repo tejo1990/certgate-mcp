@@ -88,6 +88,12 @@ interface DashboardPayload {
     valid: boolean;
     checkedCount: number;
   };
+  jiraSync?: {
+    mode: 'LIVE_FIX_VERSION' | 'LIVE_PROJECT_FALLBACK' | 'KVS_FALLBACK';
+    liveIssueCount: number;
+    mergedTicketCount: number;
+    warning?: string;
+  };
 }
 
 function verdictAppearance(verdict: string): 'success' | 'moved' | 'removed' {
@@ -167,6 +173,11 @@ const ProjectPageApp = () => {
           WAIVER CHAIN: {dashboard.waiverChain.valid ? 'SHA-256 VERIFIED' : 'TAMPERED'} (
           {dashboard.waiverChain.checkedCount})
         </Lozenge>
+        {dashboard.jiraSync && (
+          <Lozenge appearance={dashboard.jiraSync.mode === 'KVS_FALLBACK' ? 'default' : 'inprogress'}>
+            JIRA SYNC: {dashboard.jiraSync.mode} ({dashboard.jiraSync.liveIssueCount} live)
+          </Lozenge>
+        )}
       </Inline>
 
       {dashboard.budgetAudit.evaluatedTicketCount === 0 && (

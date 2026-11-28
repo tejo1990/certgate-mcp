@@ -13,6 +13,7 @@ import {
   seedDemoProjectState,
   upsertTicketBudget
 } from '../storage/certStore';
+import { syncProjectStateWithJira } from '../jira/liveSync';
 
 const resolver = new Resolver();
 
@@ -49,7 +50,12 @@ resolver.define('getProjectDashboard', async ({ payload, context }) => {
     context as Record<string, unknown>,
     (payload as { projectKey?: string } | undefined)?.projectKey
   );
-  const state = await getProjectState(projectKey);
+  const kvsState = await getProjectState(projectKey);
+  const { state, syncMeta } = await syncProjectStateWithJira({
+    projectKey: kvsState.projectKey,
+    fixVersion: kvsState.fixVersion,
+    kvsState
+  });
 
   const budgetAudit = auditMilestoneBudgets({
     projectKey: state.projectKey,
@@ -77,6 +83,7 @@ resolver.define('getProjectDashboard', async ({ payload, context }) => {
 
   return {
     state,
+    jiraSync: syncMeta,
     budgetAudit,
     certAudit,
     localeSummaries,
@@ -90,7 +97,12 @@ resolver.define('seedPatch14Demo', async ({ payload, context }) => {
     (payload as { projectKey?: string } | undefined)?.projectKey
   );
   await seedDemoProjectState(projectKey);
-  const state = await getProjectState(projectKey);
+  const kvsState = await getProjectState(projectKey);
+  const { state, syncMeta } = await syncProjectStateWithJira({
+    projectKey: kvsState.projectKey,
+    fixVersion: kvsState.fixVersion,
+    kvsState
+  });
 
   const budgetAudit = auditMilestoneBudgets({
     projectKey: state.projectKey,
@@ -118,6 +130,7 @@ resolver.define('seedPatch14Demo', async ({ payload, context }) => {
 
   return {
     state,
+    jiraSync: syncMeta,
     budgetAudit,
     certAudit,
     localeSummaries,
@@ -129,7 +142,12 @@ resolver.define('getIssueCertSummary', async ({ payload, context }) => {
   const p = (payload ?? {}) as { projectKey?: string; issueKey?: string };
   const projectKey = extractProjectKey(context as Record<string, unknown>, p.projectKey);
   const issueKey = extractIssueKey(context as Record<string, unknown>, p.issueKey);
-  const state = await getProjectState(projectKey);
+  const kvsState = await getProjectState(projectKey);
+  const { state, syncMeta } = await syncProjectStateWithJira({
+    projectKey: kvsState.projectKey,
+    fixVersion: kvsState.fixVersion,
+    kvsState
+  });
 
   const ticket = state.tickets.find((t) => t.issueKey === issueKey) ?? null;
   const linkedRules = state.evidence.filter((e) => e.jiraIssueKeys.includes(issueKey));
@@ -151,6 +169,7 @@ resolver.define('getIssueCertSummary', async ({ payload, context }) => {
     projectKey,
     issueKey,
     fixVersion: state.fixVersion,
+    jiraSync: syncMeta,
     ticket,
     linkedRules,
     localeAudit,
