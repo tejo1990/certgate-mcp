@@ -2,6 +2,21 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const memoryKvs = new Map<string, unknown>();
 
+vi.mock('@forge/api', () => ({
+  default: {
+    asApp: () => ({
+      requestJira: vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ issues: [], isLast: true }),
+        text: async () => ''
+      }))
+    })
+  },
+  route: (strings: TemplateStringsArray, ...values: unknown[]) =>
+    strings.reduce((acc, s, i) => acc + s + (values[i] ?? ''), '')
+}));
+
 vi.mock('@forge/kvs', () => ({
   kvs: {
     get: vi.fn(async (key: string) => memoryKvs.get(key)),
