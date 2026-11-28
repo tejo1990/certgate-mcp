@@ -1,0 +1,244 @@
+import React, { useEffect, useState } from 'react';
+import ForgeReconciler, {
+  Badge,
+  Box,
+  Button,
+  Heading,
+  Inline,
+  Label,
+  Lozenge,
+  SectionMessage,
+  Spinner,
+  Stack,
+  Strong,
+  Text,
+  Textfield
+} from '@forge/react';
+import { invoke } from '@forge/bridge';
+
+interface IssueCertSummary {
+  projectKey: string;
+  issueKey: string;
+  fixVersion: string;
+  ticket: {
+    issueKey: string;
+    summary: string;
+    fixVersion: string;
+    vramDeltaMb: number;
+    ramDeltaMb: number;
+    packageSizeDeltaMb: number;
+    shaderVariantDelta: number;
+  } | null;
+  linkedRules: Array<{
+    ruleId: string;
+    status: string;
+    notes?: string;
+  }>;
+  localeAudit: {
+    overallVerdict: string;
+    criticalCount: number;
+    warningCount: number;
+    auditDigest: string;
+    violations: Array<{
+      key: string;
+      locale: string;
+      code: string;
+      severity: string;
+      message: string;
+    }>;
+  } | null;
+  milestoneBudgetVerdict: 'CERT_PASS' | 'CERT_WARN' | 'CERT_REJECT_RISK';
+  breachedPlatforms: Array<{
+    platform: string;
+    breachedMetrics: string[];
+  }>;
+}
+
+function verdictAppearance(verdict: string): 'success' | 'moved' | 'removed' {
+  if (verdict === 'CERT_PASS') return 'success';
+  if (verdict === 'CERT_WARN') return 'moved';
+  return 'removed';
+}
+
+const IssuePanelApp = () => {
+  const [data, setData] = useState<IssueCertSummary | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  const [vramDelta, setVramDelta] = useState('0');
+  const [ramDelta, setRamDelta] = useState('0');
+  const [pkgDelta, setPkgDelta] = useState('0');
+  const [shaderDelta, setShaderDelta] = useState('0');
+
+  const loadSummary = async () => {
+    setLoading(true);
+    try {
+      const res = (await invoke('getIssueCertSummary', {})) as IssueCertSummary;
+      setData(res);
+      if (res.ticket) {
+        setVramDelta(String(res.ticket.vramDeltaMb));
+        setRamDelta(String(res.ticket.ramDeltaMb));
+        setPkgDelta(String(res.ticket.packageSizeDeltaMb));
+        setShaderDelta(String(res.ticket.shaderVariantDelta));
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadSummary();
+  }, []);
+
+  const handleSaveBudget = async () => {
+    setSaving(true);
+    setStatusMessage(null);
+    try {
+      await invoke('saveIssueBudget', {
+        vramDeltaMb: Number(vramDelta) || 0,
+        ramDeltaMb: Number(ramDelta) || 0,
+        packageSizeDeltaMb: Number(pkgDelta) || 0,
+        shaderVariantDelta: Number(shaderDelta) || 0
+      });
+      setStatusMessage('Saved deterministic ticket budget deltas to Forge KVS.');
+      await loadSummary();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading || !data) {
+    return (
+      <Stack space="space.100">
+        <Spinner size="medium" />
+        <Text>Loading CertGate MCP ticket diagnostics...</Text>
+      </Stack>
+    );
+  }
+
+  return (
+    <Stack space="space.200">
+      <Inline spread="space-between" alignBlock="center">
+        <Heading size="small">
+          CertGate MCP — {data.issueKey} ({data.fixVersion})
+        </Heading>
+        <Lozenge appearance={verdictAppearance(data.milestoneBudgetVerdict)} isBold>
+          {data.milestoneBudgetVerdict}
+        </Lozenge>
+      </Inline>
+
+      {data.breachedPlatforms.length > 0 && (
+        <SectionMessage appearance="error" title="Milestone Hard-Cap Breach Active">
+          <Text>
+            Breached platforms:{' '}
+            {data.breachedPlatforms
+              .map((p) => `${p.platform} (${p.breachedMetrics.join(', ')})`)
+              .join(' | ')}
+          </Text>
+        </SectionMessage>
+      )}
+
+      {statusMessage && (
+        <SectionMessage appearance="success" title="Updated">
+          <Text>{statusMessage}</Text>
+        </SectionMessage>
+      )}
+
+      <Box padding="space.150">
+        <Stack space="space.100">
+          <Strong>Declared Asset & Shader Budget Deltas</Strong>
+          <Inline space="space.150">
+            <Stack space="space.050">
+              <Label labelFor="vram-delta">VRAM Δ (MB)</Label>
+              <Textfield
+                id="vram-delta"
+                value={vramDelta}
+                onChange={(e) => setVramDelta(e.target.value)}
+              />
+            </Stack>
+            <Stack space="space.050">
+              <Label labelFor="ram-delta">RAM Δ (MB)</Label>
+              <Textfield
+                id="ram-delta"
+                value={ramDelta}
+                onChange={(e) => setRamDelta(e.target.value)}
+              />
+            </Stack>
+            <Stack space="space.050">
+              <Label labelFor="pkg-delta">OTA Size Δ (MB)</Label>
+              <Textfield
+                id="pkg-delta"
+                value={pkgDelta}
+                onChange={(e) => setPkgDelta(e.target.value)}
+              />
+            </Stack>
+            <Stack space="space.050">
+              <Label labelFor="shader-delta">Shaders Δ</Label>
+              <Textfield
+                id="shader-delta"
+                value={shaderDelta}
+                onChange={(e) => setShaderDelta(e.target.value)}
+              />
+            </Stack>
+          </Inline>
+          <Inline space="space.100">
+            <Button appearance="primary" isDisabled={saving} onClick={handleSaveBudget}>
+              {saving ? 'Saving...' : 'Save Budget Delta'}
+            </Button>
+            <Button appearance="subtle" onClick={() => void loadSummary()}>
+              Refresh
+            </Button>
+          </Inline>
+        </Stack>
+      </Box>
+
+      <Stack space="space.100">
+        <Strong>Linked Platform Cert Gates ({data.linkedRules.length})</Strong>
+        {data.linkedRules.length === 0 ? (
+          <Text>No TRC / XR / Lotcheck / Steam Deck gates linked to this ticket yet.</Text>
+        ) : (
+          <Inline space="space.100">
+            {data.linkedRules.map((rule) => (
+              <Lozenge
+                key={rule.ruleId}
+                appearance={
+                  rule.status === 'VERIFIED'
+                    ? 'success'
+                    : rule.status === 'FAILED'
+                      ? 'removed'
+                      : 'inprogress'
+                }
+              >
+                {rule.ruleId}: {rule.status}
+              </Lozenge>
+            ))}
+          </Inline>
+        )}
+      </Stack>
+
+      {data.localeAudit && (
+        <Stack space="space.100">
+          <Inline space="space.100" alignBlock="center">
+            <Strong>Localization Placeholder & Overflow Audit</Strong>
+            <Lozenge appearance={verdictAppearance(data.localeAudit.overallVerdict)}>
+              {data.localeAudit.overallVerdict}
+            </Lozenge>
+            <Badge appearance="important">{data.localeAudit.criticalCount}</Badge>
+          </Inline>
+          {data.localeAudit.violations.slice(0, 5).map((v, idx) => (
+            <Text key={`${v.key}-${v.locale}-${idx}`}>
+              [{v.severity}] {v.key} ({v.locale}) — {v.code}: {v.message}
+            </Text>
+          ))}
+        </Stack>
+      )}
+    </Stack>
+  );
+};
+
+ForgeReconciler.render(
+  <React.StrictMode>
+    <IssuePanelApp />
+  </React.StrictMode>
+);

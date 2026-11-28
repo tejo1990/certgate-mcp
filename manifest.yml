@@ -1,0 +1,242 @@
+app:
+  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+  runtime:
+    name: nodejs24.x
+  # NOTE (@forge/manifest@13.9.1 / @forge/cli@16.0.0 empirical verification):
+  # Atlassian announced `app.rovo` enforcement starting 2027-01-05, but AppSchema in
+  # @forge/manifest@13.9.1 sets `additionalProperties: false` and has not added `app.rovo` yet.
+  # Uncomment this block immediately once @forge/cli ships the schema update:
+  # rovo:
+  #   tag: certgate
+  #   description: Deterministic game platform cert (TRC/XR/Lotcheck/OTA) and VRAM/locale guard
+  #   keywords:
+  #     - trc-lotcheck
+  #     - vram-ota
+  #     - game-cert
+
+modules:
+  jira:issuePanel:
+    - key: certgate-issue-panel
+      title: CertGate MCP
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+      resource: issue-panel-ui
+      render: native
+      resolver:
+        function: ui-resolver
+
+  jira:projectPage:
+    - key: certgate-project-page
+      title: CertGate Readiness
+      resource: project-page-ui
+      render: native
+      resolver:
+        function: ui-resolver
+
+  rovo:mcp:
+    - key: certgate-mcp-server
+      name: CertGate MCP Server
+      tools:
+        - audit-milestone-budgets
+        - evaluate-platform-cert-checklist
+        - validate-localization-safety
+        - log-cert-waiver
+        - seed-demo-milestone
+
+  rovo:skill:
+    - key: certgate-release-guard-skill
+      source:
+        dir: skills/certgate-release-guard
+      dependencies:
+        tools:
+          - audit-milestone-budgets
+          - evaluate-platform-cert-checklist
+          - validate-localization-safety
+          - log-cert-waiver
+          - seed-demo-milestone
+
+  rovo:agent:
+    - key: certgate-release-cert-producer
+      name: Release Cert Producer
+      description: >-
+        Deterministic game certification producer that audits PS5 TRC, Xbox XR, Nintendo Lotcheck,
+        iOS 200 MB cellular OTA, Steam Deck Verified gates, VRAM/shader budgets, and localization
+        placeholder safety with SHA-256 verifiable receipts.
+      prompt: |
+        You are Release Cert Producer powered by CertGate MCP on Atlassian Forge.
+        Always call the deterministic CertGate actions instead of estimating VRAM, OTA package size,
+        certification rule readiness, or localization placeholder parity.
+        Report the exact verdict (CERT_PASS, CERT_WARN, or CERT_REJECT_RISK), cite offending Jira
+        issue keys and negative headroom, include the SHA-256 auditDigest, and never log a waiver
+        without explicit human approval and a concrete rationale.
+      conversationStarters:
+        - "Audit Patch 1.4.0 VRAM, RAM, and iOS 200 MB OTA budgets for project GAME."
+        - "Which PS5 TRC, Xbox XR, Nintendo Lotcheck, and Steam Deck gates are blocking release?"
+        - "Validate localization placeholders and German UI overflow for ticket GAME-104."
+        - "Seed the Patch 1.4.0 certification failure demo scenario for project GAME."
+      actions:
+        - audit-milestone-budgets
+        - evaluate-platform-cert-checklist
+        - validate-localization-safety
+        - log-cert-waiver
+        - seed-demo-milestone
+      skills:
+        - certgate-release-guard-skill
+
+  action:
+    - key: audit-milestone-budgets
+      name: Audit Milestone Budgets
+      function: audit-budgets-fn
+      actionVerb: GET
+      description: >-
+        Aggregates Fix Version VRAM, RAM, OTA package size, and shader deltas against PS5, Xbox
+        Series S|X, Switch, iOS 200 MB OTA, and Steam Deck hard caps with SHA-256 receipts.
+      inputs:
+        projectKey:
+          title: Project Key
+          type: string
+          required: true
+          description: Jira project key (for example, GAME).
+        fixVersion:
+          title: Fix Version
+          type: string
+          required: false
+          description: Target milestone or patch Fix Version (defaults to active project milestone).
+        targetPlatforms:
+          title: Target Platforms
+          type: string
+          required: false
+          description: >-
+            Comma-separated list of platforms to evaluate: PS5, XBOX_SERIES, SWITCH, IOS, STEAM_DECK.
+
+    - key: evaluate-platform-cert-checklist
+      name: Evaluate Platform Cert Checklist
+      function: eval-cert-check-fn
+      actionVerb: GET
+      description: >-
+        Evaluates 19 mandatory PS5 TRC, Xbox XR, Nintendo Lotcheck, iOS, and Steam Deck Verified
+        rules against Jira QA evidence, Confluence sign-offs, and SHA-256 waivers.
+      inputs:
+        projectKey:
+          title: Project Key
+          type: string
+          required: true
+          description: Jira project key (for example, GAME).
+        fixVersion:
+          title: Fix Version
+          type: string
+          required: false
+          description: Target milestone Fix Version.
+        platforms:
+          title: Platforms
+          type: string
+          required: false
+          description: Comma-separated platform IDs (PS5, XBOX_SERIES, SWITCH, IOS, STEAM_DECK).
+
+    - key: validate-localization-safety
+      name: Validate Localization Safety
+      function: validate-locale-fn
+      actionVerb: GET
+      description: >-
+        Validates localization strings for missing locales, placeholder parity ({0}, {name}, %s,
+        %d), newline counts, balanced rich-text markup, maxChars, and 1.35x UI overflow.
+      inputs:
+        issueKey:
+          title: Issue Key
+          type: string
+          required: true
+          description: Jira issue key being audited (for example, GAME-104).
+        projectKey:
+          title: Project Key
+          type: string
+          required: false
+          description: Optional Jira project key if different from the issueKey prefix.
+        localeEntriesJson:
+          title: Locale Entries JSON
+          type: string
+          required: false
+          description: >-
+            Optional JSON array of { key, maxChars?, translations: { en, ko, ja, de } }. If omitted,
+            loads stored entries for the issue from Forge KVS.
+        requiredLocales:
+          title: Required Locales
+          type: string
+          required: false
+          description: Comma-separated required locale codes (default en,ko,ja,de).
+
+    - key: log-cert-waiver
+      name: Log Certification Waiver
+      function: log-waiver-fn
+      actionVerb: CREATE
+      description: >-
+        Appends an immutable SHA-256 hash-chained executive certification waiver for a ruleId and
+        Fix Version into Forge KVS (requires human approval and rationale >= 12 chars).
+      inputs:
+        projectKey:
+          title: Project Key
+          type: string
+          required: true
+          description: Jira project key (for example, GAME).
+        fixVersion:
+          title: Fix Version
+          type: string
+          required: true
+          description: Target milestone Fix Version.
+        ruleId:
+          title: Rule ID
+          type: string
+          required: true
+          description: Mandatory platform rule ID (e.g., TRC-R4070, XR-045, LOT-002, IOS-OTA-200, SDV-001).
+        rationale:
+          title: Waiver Rationale
+          type: string
+          required: true
+          description: Concrete producer justification (>= 12 characters).
+        approverAccountId:
+          title: Approver Account ID
+          type: string
+          required: false
+          description: Approving producer Atlassian accountId (defaults to caller context).
+        expiresAt:
+          title: Expiry Timestamp
+          type: string
+          required: false
+          description: Optional ISO-8601 expiration timestamp for temporary waivers.
+
+    - key: seed-demo-milestone
+      name: Seed Demo Milestone
+      function: seed-demo-fn
+      actionVerb: CREATE
+      description: >-
+        Seeds Forge KVS with the deterministic Patch 1.4.0 certification failure scenario (iOS OTA
+        breach, Switch VRAM breach, TRC/Lotcheck blockers, broken localization) for demos.
+      inputs:
+        projectKey:
+          title: Project Key
+          type: string
+          required: false
+          description: Jira project key to seed (defaults to GAME).
+
+  function:
+    - key: ui-resolver
+      handler: index.resolverHandler
+    - key: audit-budgets-fn
+      handler: index.auditMilestoneBudgetsAction
+    - key: eval-cert-check-fn
+      handler: index.evaluatePlatformCertChecklistAction
+    - key: validate-locale-fn
+      handler: index.validateLocalizationSafetyAction
+    - key: log-waiver-fn
+      handler: index.logCertWaiverAction
+    - key: seed-demo-fn
+      handler: index.seedDemoMilestoneAction
+
+resources:
+  - key: issue-panel-ui
+    path: src/frontend/issuePanel.tsx
+  - key: project-page-ui
+    path: src/frontend/projectPage.tsx
+
+permissions:
+  scopes:
+    - storage:app
+    - read:jira-work
