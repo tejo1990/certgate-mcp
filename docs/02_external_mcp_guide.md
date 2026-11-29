@@ -1,0 +1,94 @@
+# External IDE MCP Setup Guide — CertGate MCP (`rovo:mcp` + `SKILL.md`)
+
+Connect **Claude Code**, **Cursor**, **Codex**, or **Antigravity** directly to your Jira Cloud instance running **CertGate MCP** via **Atlassian Managed Rovo MCP Server (v2)** — zero local proxy servers, zero API tokens hardcoded in config files, and full OAuth 2.1 user-permission enforcement.
+
+---
+
+## 1. Prerequisites
+
+1. **CertGate MCP installed on a Jira Cloud site with Rovo enabled**
+   - Demo site example: `https://one-atlas-idmf.atlassian.net`
+   - Installed via `forge deploy && forge install --demo-site -p jira` (or via Developer Console sharing link).
+2. **Atlassian Managed MCP Endpoint**
+   - Standard progressive-discovery endpoint: `https://mcp.atlassian.com/v2/mcp`
+   - Full tool-list endpoint (for gateways that do not support progressive discovery): `https://mcp.atlassian.com/v2/mcp?tools=all`
+
+---
+
+## 2. Connect Your IDE Coding Agent
+
+### Option A — Claude Code (CLI)
+
+1. Register Atlassian Managed MCP (HTTP transport):
+   ```bash
+   claude mcp add --transport http atlassian https://mcp.atlassian.com/v2/mcp
+   ```
+2. Inside a Claude Code session, run `/mcp` and select **`atlassian`** to complete the browser **OAuth 2.1** sign-in with your Atlassian account and select the site where CertGate MCP is installed.
+3. Install the open-source CertGate pre-merge skill into your game repository:
+   ```bash
+   mkdir -p .claude/skills/certgate-mcp
+   cp SKILL.md .claude/skills/certgate-mcp/SKILL.md
+   ```
+
+### Option B — Cursor
+
+1. Install the official **Atlassian plugin for Cursor with MCP** from the Cursor Marketplace, **or** add the server directly in `.cursor/mcp.json`:
+   ```json
+   {
+     "mcpServers": {
+       "atlassian": {
+         "url": "https://mcp.atlassian.com/v2/mcp"
+       }
+     }
+   }
+   ```
+2. Trigger the OAuth 2.1 prompt in Cursor Settings → MCP and authorize the target Jira Cloud site.
+3. Copy root [`SKILL.md`](../SKILL.md) into `.cursor/rules/` or `.agents/skills/certgate-mcp/SKILL.md` so Cursor automatically invokes CertGate MCP before merging asset, shader, or localization changes.
+
+### Option C — Universal Agent Setup Prompt (Codex / Antigravity / Other MCP Clients)
+
+Paste this prompt into any MCP-capable coding agent:
+> *"Connect to the official Atlassian Rovo MCP server at `https://mcp.atlassian.com/v2/mcp`, complete OAuth 2.1 sign-in for my Jira Cloud site, and follow the pre-merge certification workflow defined in `SKILL.md`."*
+
+---
+
+## 3. Exposed CertGate MCP Tools (`manifest.yml` → `rovo:mcp`)
+
+Once authenticated against a site with CertGate MCP installed, Atlassian Managed MCP exposes all 5 deterministic Forge actions:
+
+| Tool Key | Verb | Deterministic Function |
+| :--- | :--- | :--- |
+| `seed-demo-milestone` | `CREATE` | Loads the deterministic `Patch 1.4.0` multi-platform failure scenario into Forge KVS in < 1 second. |
+| `audit-milestone-budgets` | `GET` | Aggregates live Jira Fix Version + KVS deltas for VRAM, RAM, OTA size, and shaders across PS5, Xbox S\|X, Switch, iOS 200 MB OTA, and Steam Deck + returns SHA-256 `auditDigest`. |
+| `evaluate-platform-cert-checklist` | `GET` | Evaluates 19 mandatory PS5 TRC, Xbox XR, Nintendo Lotcheck, iOS, and Steam Deck Verified rules against Jira QA evidence, Confluence sign-offs, and SHA-256 waivers. |
+| `validate-localization-safety` | `GET` | Validates `{0}`/`{name}`/`%s`/`%d` placeholder parity, `\n`/`<br>` line breaks, rich-text tag balance, `maxChars`, and `de`/`ru` `1.35x` UI overflow. |
+| `log-cert-waiver` | `CREATE` | Appends a human-approved, SHA-256 hash-chained waiver (`rationale >= 12 chars`) to Forge KVS. |
+
+---
+
+## 4. End-to-End Live Verification Prompts (Copy & Run)
+
+Run these 4 prompts sequentially inside your connected IDE agent to verify every path:
+
+1. **Prompt 1 (Seed 30-Second Judge Demo)**
+   > *"Use CertGate MCP `seed-demo-milestone` for project `GAME` so we have the Patch 1.4.0 baseline ready."*
+2. **Prompt 2 (Pre-Merge Hardware & OTA Gate)**
+   > *"Before I open this PR, run CertGate MCP `audit-milestone-budgets` for project `GAME`, Fix Version `Patch 1.4.0`, across `PS5,XBOX_SERIES,SWITCH,IOS,STEAM_DECK`. Tell me which Jira tickets breach iOS 200 MB OTA or Switch VRAM and include the SHA-256 audit digest."*
+3. **Prompt 3 (Platform Certification Gate Check)**
+   > *"Run `evaluate-platform-cert-checklist` for `GAME` `Patch 1.4.0` and list every blocking TRC/XR/Lotcheck/Steam Deck gate with remediation steps."*
+4. **Prompt 4 (Localization Crash & Overflow Pre-Commit Gate)**
+   > *"Run `validate-localization-safety` on `GAME-104` and block the commit if any German or Japanese string breaks format placeholders, rich-text tags, or the 32-character HUD limit."*
+
+Expected PR receipt format (per [`SKILL.md`](../SKILL.md)):
+```text
+[CertGate MCP] FixVersion: Patch 1.4.0 | Budget: CERT_REJECT_RISK | Cert: CERT_REJECT_RISK | Locale: CERT_REJECT_RISK
+[Audit SHA-256] budget=<64-hex> | cert=<64-hex> | locale=<64-hex>
+```
+
+---
+
+## 5. Troubleshooting
+
+- **CertGate tools not appearing in tool list:** Confirm you selected the exact Jira site (`one-atlas-idmf.atlassian.net`) during OAuth 2.1 consent, or switch the URL to `https://mcp.atlassian.com/v2/mcp?tools=all` if your MCP client does not trigger progressive discovery automatically.
+- **Live Jira ticket tags not reflected:** Ensure the Jira ticket either belongs to the target Fix Version or carries explicit CertGate labels (`vram:+160mb`, `ota:+92mb`, `TRC-R4070:FAILED`, `LOT-002`). Check `jiraSync.mode` in the tool response (`LIVE_FIX_VERSION`, `LIVE_PROJECT_FALLBACK`, or `KVS_FALLBACK`).
+- **Checking Forge backend execution logs:** Run `forge logs -e development` (or `-e production`) locally to inspect real-time tool invocations.

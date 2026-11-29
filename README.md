@@ -11,17 +11,26 @@ Failing a Sony PS5 TRC, Xbox XR (Series S parity), Nintendo Switch Lotcheck, App
 
 CertGate MCP brings deterministic certification gating directly into **Jira Cloud UI Kit**, **Rovo Agent (`Release Cert Producer`)**, **Rovo Skills (`rovo:skill`)**, and **external IDE coding agents via Atlassian Managed MCP (`rovo:mcp` + open-source `SKILL.md`)**.
 
-## Core Deterministic Modules (`src/engine/`)
+## Core Deterministic Modules (`src/engine/` & `src/jira/`)
 
-1. **Milestone Hardware & OTA Budget Guard (`audit_milestone_budgets`)**
-   - Aggregates per-ticket `vramDeltaMb`, `ramDeltaMb`, `packageSizeDeltaMb`, and `shaderVariantDelta` across a Jira Fix Version.
+1. **Milestone Hardware & OTA Budget Guard (`audit-milestone-budgets`)**
+   - Aggregates per-ticket `vramDeltaMb`, `ramDeltaMb`, `packageSizeDeltaMb`, and `shaderVariantDelta` across a Jira Fix Version (merging live Jira Cloud issues with Forge KVS).
    - Enforces hard caps (e.g., iOS `200 MB` cellular OTA, Switch `3,200 MB` VRAM, Xbox Series S `8,192 MB` parity ceiling) and ranks `topOffenders` tickets.
-2. **Platform Certification Rule Matrix (`evaluate_platform_cert_checklist`)**
+2. **Platform Certification Rule Matrix (`evaluate-platform-cert-checklist`)**
    - Evaluates 19 mandatory gates across **PS5 TRC**, **Xbox XR**, **Nintendo Lotcheck**, **iOS App Store**, and **Steam Deck Verified** against linked Jira QA evidence, Confluence sign-off URLs, and non-expired waivers.
-3. **Localization Placeholder & UI Overflow Guard (`validate_localization_safety`)**
+3. **Localization Placeholder & UI Overflow Guard (`validate-localization-safety`)**
    - Validates `{0}`, `{name}`, `%s`, `%d`, `%1$s` placeholder multiset parity (ignoring `%%`), `\n` / `<br>` newline parity, balanced rich-text markup (`<color>...</color>`, `<b>...</b>`), hard `maxChars` ceilings, and `de`/`ru` `1.35x` UI expansion ratios.
-4. **Immutable SHA-256 Waiver Hash Chain (`log_cert_waiver`)**
-   - Records executive producer exceptions in Forge KVS chained via `sha256(previousHash + canonicalPayload)` and verifies tamper resistance on every audit.
+4. **Immutable SHA-256 Waiver Hash Chain (`log-cert-waiver` & 1-Click UI Signing)**
+   - Records executive producer exceptions in Forge KVS chained via `sha256(previousHash + canonicalPayload)` directly from Jira's `CertGate Readiness` page or Rovo/MCP and verifies tamper resistance on every audit.
+5. **Live Jira Cloud REST v3 Sync (`POST /rest/api/3/search/jql`)**
+   - Reads live Jira issues via `asApp().requestJira` with `nextPageToken` pagination, extracting budget labels (`vram:+160mb`, `ota:+92mb`), cert tags (`TRC-R4070:FAILED`, `LOT-002`), and Confluence sign-off URLs from Jira ADF descriptions with fail-closed KVS fallback.
+
+## Documentation & Submission Assets
+
+- [Open-Source IDE Skill (`SKILL.md`)](./SKILL.md) — Pre-merge workflow for Claude Code, Cursor, Codex, and Antigravity
+- [External IDE MCP Setup Guide (`docs/02_external_mcp_guide.md`)](./docs/02_external_mcp_guide.md) — Connecting to `https://mcp.atlassian.com/v2/mcp` via OAuth 2.1
+- [Codegeist 2026 4m 30s Demo Video Script (`docs/01_demo_video_script.md`)](./docs/01_demo_video_script.md)
+- [Privacy Policy (`PRIVACY.md`)](./PRIVACY.md) · [Terms of Service (`TERMS.md`)](./TERMS.md) · [MIT License (`LICENSE`)](./LICENSE)
 
 ## Project Structure
 
