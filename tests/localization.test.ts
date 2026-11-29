@@ -109,4 +109,35 @@ describe('validateLocalizationSafety', () => {
 
     expect(result.violations.filter((v) => v.code === 'PLACEHOLDER_MISMATCH')).toEqual([]);
   });
+
+  it('ignores no-space percentages (50%off, 100%crit), escaped C# braces ({{0}}), and inline gamepad prompt tokens (<A>, <LT>)', () => {
+    expect(
+      extractPlaceholders('Sale 50%off! 20%up / 20%down / 100%crit / 10%sec / literal {{0}}')
+    ).toEqual([]);
+    expect(findUnbalancedMarkup('Press <A> to jump and hold <LT> to aim')).toBeNull();
+    expect(findUnbalancedMarkup('<b>Press <A></b> to jump')).toBeNull();
+    // Explicit paired uppercase tags are still validated strictly
+    expect(findUnbalancedMarkup('<B>Bold</B>')).toBeNull();
+    expect(findUnbalancedMarkup('<color=#FF0000>Press <A>')).toContain('Unclosed');
+
+    const result = validateLocalizationSafety({
+      issueKey: 'GAME-208',
+      requiredLocales: ['en', 'ko', 'ja', 'de'],
+      entries: [
+        {
+          key: 'tutorial.jump_prompt',
+          maxChars: 48,
+          translations: {
+            en: 'Hold <LT> and press <A> for 50%off boost',
+            ko: '<LT>를 누르고 <A>를 눌러 50%off 부스트',
+            ja: '<LT>を押して<A>で50%offブースト',
+            de: '<LT> halten und <A> drücken für 50%off Schub'
+          }
+        }
+      ]
+    });
+
+    expect(result.overallVerdict).toBe('CERT_PASS');
+    expect(result.violations).toEqual([]);
+  });
 });

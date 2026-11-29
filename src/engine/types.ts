@@ -111,11 +111,12 @@ export interface CertRuleDefinition {
   title: string;
   requirement: string;
   requiresConfluenceSignoff: boolean;
-  severity: 'MANDATORY';
+  severity: 'MANDATORY' | 'STUDIO_RELEASE_GATE';
 }
 
 export interface CertEvidenceLink {
   ruleId: string;
+  fixVersion?: string;
   status: CertEvidenceStatus;
   jiraIssueKeys: string[];
   confluenceSignoffUrl?: string;
@@ -147,6 +148,7 @@ export interface CertRuleEvaluation {
   ruleId: string;
   platform: PlatformId;
   authority: CertRuleDefinition['authority'];
+  severity: CertRuleDefinition['severity'];
   title: string;
   state: RuleEvaluationState;
   linkedIssueKeys: string[];

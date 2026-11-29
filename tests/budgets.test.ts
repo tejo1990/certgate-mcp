@@ -93,7 +93,30 @@ describe('auditMilestoneBudgets', () => {
     expect(xboxUnified.hardCap).toBe(8000);
     expect(xboxUnified.headroom).toBe(-200);
 
-    // PS5 (13,500 MB unified) & Steam Deck (14,000 MB unified)
+    // Base PS5 (12,800 MB / 12.5 GB unified) breaches at 13,000 MB while Steam Deck (14,000 MB) passes
+    const ps5VsDeck = auditMilestoneBudgets({
+      projectKey: 'GAME',
+      fixVersion: '1.6.0',
+      targetPlatforms: ['PS5', 'STEAM_DECK'],
+      baseline: {
+        projectKey: 'GAME',
+        fixVersion: '1.6.0',
+        baseVramMb: 8000,
+        baseRamMb: 5000,
+        basePackageSizeMb: 20000,
+        baseShaderVariants: 15000
+      },
+      tickets: []
+    });
+    expect(PLATFORM_BUDGET_CAPS.PS5.unifiedMemoryCapMb).toBe(12800);
+    expect(ps5VsDeck.platforms.find((p) => p.platform === 'PS5')?.breachedMetrics).toEqual([
+      'unifiedMemoryMb'
+    ]);
+    expect(ps5VsDeck.platforms.find((p) => p.platform === 'STEAM_DECK')?.breachedMetrics).toEqual(
+      []
+    );
+
+    // Above 14,000 MB breaches both PS5 and Steam Deck unified ceilings
     const highEnd = auditMilestoneBudgets({
       projectKey: 'GAME',
       fixVersion: '1.6.0',
@@ -114,6 +137,47 @@ describe('auditMilestoneBudgets', () => {
     expect(highEnd.platforms.find((p) => p.platform === 'STEAM_DECK')?.breachedMetrics).toEqual([
       'unifiedMemoryMb'
     ]);
+  });
+
+  it('uses unrounded warn threshold (84.5% stays PASS) and keeps unified memory equal to clamped VRAM + RAM', () => {
+    const result = auditMilestoneBudgets({
+      projectKey: 'GAME',
+      fixVersion: '1.6.1',
+      targetPlatforms: ['IOS', 'SWITCH'],
+      baseline: {
+        projectKey: 'GAME',
+        fixVersion: '1.6.1',
+        baseVramMb: 100,
+        baseRamMb: 1000,
+        basePackageSizeMb: 169, // 169 / 200 = 0.845 (< 0.85 raw, must stay PASS even though round2 = 0.85)
+        baseShaderVariants: 1000
+      },
+      tickets: [
+        {
+          issueKey: 'GAME-450',
+          summary: 'Aggressive texture eviction',
+          fixVersion: '1.6.1',
+          vramDeltaMb: -200, // clamps VRAM to 0; must NOT subtract 100 MB from RAM in unifiedMemoryMb
+          ramDeltaMb: 0,
+          packageSizeDeltaMb: 0,
+          shaderVariantDelta: 0,
+          updatedAt: '2026-12-01T00:00:00Z'
+        }
+      ]
+    });
+
+    const iosOta = result.platforms
+      .find((p) => p.platform === 'IOS')!
+      .metrics.find((m) => m.metric === 'packageSizeMb')!;
+    expect(iosOta.status).toBe('PASS');
+
+    const sw = result.platforms.find((p) => p.platform === 'SWITCH')!;
+    const swVram = sw.metrics.find((m) => m.metric === 'vramMb')!;
+    const swRam = sw.metrics.find((m) => m.metric === 'ramMb')!;
+    const swUnified = sw.metrics.find((m) => m.metric === 'unifiedMemoryMb')!;
+    expect(swVram.projectedTotal).toBe(0);
+    expect(swRam.projectedTotal).toBe(1000);
+    expect(swUnified.projectedTotal).toBe(1000);
   });
 
   it('produces identical SHA-256 auditDigest regardless of ticket insertion order', () => {

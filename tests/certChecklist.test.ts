@@ -115,4 +115,52 @@ describe('evaluatePlatformCertChecklist', () => {
     expect(tamperedResult.platforms[0]?.waivedRules).toBe(0);
     expect(tamperedResult.blockingRules[0]?.ruleId).toBe('SDV-001');
   });
+
+  it('isolates evidence by fixVersion, rejects non-Atlassian wiki hosts, matches projectKey case-insensitively, and tags IOS-OTA-200 / SDV-002 accurately', () => {
+    const iosOtaRule = CERT_RULE_MATRIX.find((r) => r.ruleId === 'IOS-OTA-200')!;
+    expect(iosOtaRule.severity).toBe('STUDIO_RELEASE_GATE');
+    const sdvFontRule = CERT_RULE_MATRIX.find((r) => r.ruleId === 'SDV-002')!;
+    expect(sdvFontRule.requirement).toContain('9px');
+
+    // Non-Atlassian spoofed /wiki/ host must NOT satisfy Confluence Cloud sign-off
+    const spoofedSignoff = evaluatePlatformCertChecklist({
+      projectKey: 'GAME',
+      fixVersion: '1.4.0',
+      platforms: ['PS5'],
+      evidence: [
+        {
+          ruleId: 'PS5-SAVE-01',
+          fixVersion: '1.4.0',
+          status: 'VERIFIED',
+          jiraIssueKeys: ['GAME-10'],
+          confluenceSignoffUrl: 'https://evil.example/wiki/spaces/CERT/pages/1'
+        }
+      ]
+    });
+    expect(spoofedSignoff.blockingRules.find((r) => r.ruleId === 'PS5-SAVE-01')?.state).toBe(
+      'BLOCKED_MISSING_SIGNOFF'
+    );
+
+    // Evidence scoped to Patch 1.4.0 must NOT bleed into Patch 1.5.0
+    const seed = buildPatch14DemoSeed('GAME');
+    const nextPatch = evaluatePlatformCertChecklist({
+      projectKey: 'game', // lowercase must normalize cleanly against uppercase waivers
+      fixVersion: 'Patch 1.5.0',
+      platforms: ['XBOX_SERIES'],
+      evidence: seed.evidence,
+      waivers: [
+        createCertWaiverRecord({
+          projectKey: 'GAME',
+          fixVersion: 'Patch 1.5.0',
+          ruleId: 'XR-045',
+          approverAccountId: 'acc-prod',
+          rationale: 'Case-insensitive projectKey waiver check for Patch 1.5.0.'
+        })
+      ]
+    });
+    const xbox = nextPatch.platforms[0]!;
+    expect(xbox.passedRules).toBe(0);
+    expect(xbox.waivedRules).toBe(1);
+    expect(xbox.blockedRules).toBe(3);
+  });
 });

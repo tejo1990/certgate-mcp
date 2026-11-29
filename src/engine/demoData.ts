@@ -89,101 +89,120 @@ export function buildPatch14DemoSeed(
     evidence: [
       {
         ruleId: 'PS5-SAVE-01',
+        fixVersion: DEMO_FIX_VERSION,
         status: 'FAILED',
         jiraIssueKeys: [`${key}-103`],
         notes: 'Corrupted save file caused freeze on PS5 title transition.'
       },
       {
         ruleId: 'PS5-CTRL-02',
+        fixVersion: DEMO_FIX_VERSION,
         status: 'VERIFIED',
         jiraIssueKeys: [`${key}-90`]
       },
       {
         ruleId: 'PS5-SUSP-03',
+        fixVersion: DEMO_FIX_VERSION,
         status: 'VERIFIED',
         jiraIssueKeys: [`${key}-91`]
       },
       {
         ruleId: 'PS5-NET-04',
+        fixVersion: DEMO_FIX_VERSION,
         status: 'VERIFIED',
         jiraIssueKeys: [`${key}-92`]
       },
       {
         ruleId: 'XR-045',
+        fixVersion: DEMO_FIX_VERSION,
         status: 'VERIFIED',
         jiraIssueKeys: [`${key}-93`],
         confluenceSignoffUrl: 'https://studio.atlassian.net/wiki/spaces/CERT/pages/1001/XR-045-Privileges'
       },
       {
         ruleId: 'XR-046',
+        fixVersion: DEMO_FIX_VERSION,
         status: 'VERIFIED',
         jiraIssueKeys: [`${key}-94`]
       },
       {
         ruleId: 'XR-055',
+        fixVersion: DEMO_FIX_VERSION,
         status: 'VERIFIED',
         jiraIssueKeys: [`${key}-95`]
       },
       {
         ruleId: 'XR-074',
+        fixVersion: DEMO_FIX_VERSION,
         status: 'VERIFIED',
         jiraIssueKeys: [`${key}-96`]
       },
       {
         ruleId: 'NSW-SLEEP-01',
+        fixVersion: DEMO_FIX_VERSION,
         status: 'VERIFIED',
         jiraIssueKeys: [`${key}-97`]
       },
       {
         ruleId: 'NSW-SAVE-02',
+        fixVersion: DEMO_FIX_VERSION,
         status: 'MISSING',
         jiraIssueKeys: []
       },
       {
         ruleId: 'NSW-CTRL-03',
+        fixVersion: DEMO_FIX_VERSION,
         status: 'VERIFIED',
         jiraIssueKeys: [`${key}-98`]
       },
       {
         ruleId: 'NSW-LEGAL-04',
+        fixVersion: DEMO_FIX_VERSION,
         status: 'VERIFIED',
         jiraIssueKeys: [`${key}-99`],
         confluenceSignoffUrl: 'https://studio.atlassian.net/wiki/spaces/CERT/pages/1002/NSW-LEGAL-04'
       },
       {
         ruleId: 'IOS-OTA-200',
+        fixVersion: DEMO_FIX_VERSION,
         status: 'FAILED',
         jiraIssueKeys: [`${key}-101`],
         notes: "Binary + initial bundle projected at 224 MB (> Apple's default 200 MB cellular OTA prompt threshold)."
       },
       {
         ruleId: 'IOS-ATT-EULA',
+        fixVersion: DEMO_FIX_VERSION,
         status: 'VERIFIED',
         jiraIssueKeys: [`${key}-100`],
         confluenceSignoffUrl: 'https://studio.atlassian.net/wiki/spaces/CERT/pages/1003/iOS-Privacy'
       },
       {
         ruleId: 'IOS-BG-001',
+        fixVersion: DEMO_FIX_VERSION,
         status: 'VERIFIED',
         jiraIssueKeys: [`${key}-100`]
       },
       {
         ruleId: 'SDV-001',
+        fixVersion: DEMO_FIX_VERSION,
         status: 'IN_PROGRESS',
         jiraIssueKeys: [`${key}-103`]
       },
       {
         ruleId: 'SDV-002',
+        fixVersion: DEMO_FIX_VERSION,
         status: 'VERIFIED',
         jiraIssueKeys: [`${key}-104`]
       },
       {
         ruleId: 'SDV-003',
+        fixVersion: DEMO_FIX_VERSION,
         status: 'VERIFIED',
         jiraIssueKeys: [`${key}-105`]
       },
       {
         ruleId: 'SDV-004',
+        fixVersion: DEMO_FIX_VERSION,
         status: 'VERIFIED',
         jiraIssueKeys: [`${key}-105`]
       }

@@ -30,6 +30,7 @@ export interface JiraSyncMeta {
   liveIssueCount: number;
   mergedTicketCount: number;
   mergedRuleEvidenceCount: number;
+  truncated?: boolean;
   warning?: string;
 }
 
@@ -129,28 +130,48 @@ function parseSignedNumber(raw: string): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-function extractMetricFromLabels(labels: readonly string[], keys: readonly string[]): number | null {
+function scaleByteUnit(value: number, unit: string | undefined, allowGb: boolean): number {
+  if (!allowGb || !unit) return value;
+  const lower = unit.trim().toLowerCase();
+  if (lower === 'gb' || lower === 'g') {
+    return Math.round(value * 1024 * 100) / 100;
+  }
+  return value;
+}
+
+function extractMetricFromLabels(
+  labels: readonly string[],
+  keys: readonly string[],
+  allowGb: boolean
+): number | null {
   const keyGroup = keys.join('|');
-  const regex = new RegExp(`^(?:${keyGroup})[:=_]([+-]?\\d+(?:\\.\\d+)?)(?:mb|m|v|variants)?$`, 'i');
+  const unitGroup = allowGb ? '(gb|mb|g|m)?' : '(?:v|variants?)?';
+  const regex = new RegExp(`^(?:${keyGroup})[:=_]([+-]?\\d+(?:\\.\\d+)?)${unitGroup}$`, 'i');
   for (const label of labels) {
     const m = regex.exec(label.trim());
     if (m?.[1]) {
       const val = parseSignedNumber(m[1]);
-      if (val !== null) return val;
+      if (val !== null) return scaleByteUnit(val, allowGb ? m[2] : undefined, allowGb);
     }
   }
   return null;
 }
 
-function extractMetricFromText(text: string, keys: readonly string[]): number | null {
+function extractMetricFromText(
+  text: string,
+  keys: readonly string[],
+  allowGb: boolean
+): number | null {
   const keyGroup = keys.join('|');
+  const unitGroup = allowGb ? '(gb|mb|g|m)?' : '(?:variants?)?';
   const regex = new RegExp(
-    `\\b(?:${keyGroup})(?:\\s+delta|\\s+size|\\s+variants?)?\\s*[:=]\\s*([+-]?\\d[\\d,]*(?:\\.\\d+)?)\\s*(?:mb|m|variants?)?\\b`,
+    `\\b(?:${keyGroup})(?:\\s+delta|\\s+size|\\s+variants?)?\\s*[:=]\\s*([+-]?\\d[\\d,]*(?:\\.\\d+)?)\\s*${unitGroup}\\b`,
     'i'
   );
   const m = regex.exec(text);
   if (m?.[1]) {
-    return parseSignedNumber(m[1]);
+    const val = parseSignedNumber(m[1]);
+    if (val !== null) return scaleByteUnit(val, allowGb ? m[2] : undefined, allowGb);
   }
   return null;
 }
@@ -220,7 +241,7 @@ function findConfluenceSignoffUrl(urls: readonly string[]): string | undefined {
 
 /**
  * Parses a raw Jira issue into deterministic CertGate budget deltas and platform certification
- * evidence links (TRC-* / XR-* / LOT-* / IOS-* / SDV-*).
+ * evidence links (PS5-* / XR-* / NSW-* / IOS-* / SDV-*).
  */
 export function parseJiraIssue(
   issue: JiraRawIssue,
@@ -240,18 +261,20 @@ export function parseJiraIssue(
   const matchingVersion = declaredFixVersions.find((name) => name === activeFixVersion);
   const fixVersion = matchingVersion || activeFixVersion;
 
-  // Deterministic priority: explicit Jira label > description/summary key-value tag
-  const vramFromLabel = extractMetricFromLabels(labels, ['vram']);
-  const ramFromLabel = extractMetricFromLabels(labels, ['ram']);
-  const otaFromLabel = extractMetricFromLabels(labels, ['ota', 'pkg', 'package', 'size']);
-  const shaderFromLabel = extractMetricFromLabels(labels, ['shader', 'shaders']);
+  // Deterministic priority: explicit Jira label > description/summary key-value tag (MB or GB -> MB)
+  const vramFromLabel = extractMetricFromLabels(labels, ['vram'], true);
+  const ramFromLabel = extractMetricFromLabels(labels, ['ram'], true);
+  const otaFromLabel = extractMetricFromLabels(labels, ['ota', 'pkg', 'package', 'size'], true);
+  const shaderFromLabel = extractMetricFromLabels(labels, ['shader', 'shaders'], false);
 
-  const vramVal = vramFromLabel ?? extractMetricFromText(combinedText, ['vram']);
-  const ramVal = ramFromLabel ?? extractMetricFromText(combinedText, ['ram']);
+  const vramVal = vramFromLabel ?? extractMetricFromText(combinedText, ['vram'], true);
+  const ramVal = ramFromLabel ?? extractMetricFromText(combinedText, ['ram'], true);
   const otaVal =
-    otaFromLabel ?? extractMetricFromText(combinedText, ['ota', 'package', 'pkg', 'package size']);
+    otaFromLabel ??
+    extractMetricFromText(combinedText, ['ota', 'package', 'pkg', 'package size'], true);
   const shaderVal =
-    shaderFromLabel ?? extractMetricFromText(combinedText, ['shader', 'shaders', 'shader variants']);
+    shaderFromLabel ??
+    extractMetricFromText(combinedText, ['shader', 'shaders', 'shader variants'], false);
 
   const parsedMetrics: ParsedMetricDeltas = {
     vramDeltaMb: vramVal,
@@ -350,10 +373,11 @@ function combineRuleStatuses(statuses: readonly CertEvidenceStatus[]): CertEvide
 
 /**
  * Deterministically merges live Jira issues into the stored Forge KVS project state.
- * - Live Jira issues with explicit budget tags override KVS deltas; issues without tags preserve
- *   manual KVS UI deltas while refreshing summary/fixVersion.
- * - Live Jira cert rule evidence (TRC/XR/LOT/IOS/SDV) unions linked keys and applies fail-closed
- *   status precedence (FAILED > IN_PROGRESS > VERIFIED), upgrading empty MISSING placeholders.
+ * - Live Jira issues with explicit budget tags override KVS deltas per-metric; untagged metrics
+ *   preserve manual KVS UI deltas while refreshing summary/fixVersion.
+ * - Live Jira cert rule evidence (PS5/XR/NSW/IOS/SDV) isolates by fixVersion, upgrades stale KVS
+ *   statuses when all linked tickets are refreshed in live Jira, and otherwise applies fail-closed
+ *   status precedence (FAILED > IN_PROGRESS > VERIFIED).
  */
 export function mergeJiraIssuesIntoState(params: {
   kvsState: CertGateProjectState;
@@ -361,6 +385,7 @@ export function mergeJiraIssuesIntoState(params: {
   fixVersion: string;
   mode: JiraSyncMeta['mode'];
   authContext?: JiraSyncMeta['authContext'];
+  truncated?: boolean;
   warning?: string;
   filterUntaggedLiveIssues?: boolean;
 }): { state: CertGateProjectState; syncMeta: JiraSyncMeta } {
@@ -370,6 +395,7 @@ export function mergeJiraIssuesIntoState(params: {
     fixVersion,
     mode,
     authContext,
+    truncated,
     warning,
     filterUntaggedLiveIssues
   } = params;
@@ -379,10 +405,15 @@ export function mergeJiraIssuesIntoState(params: {
     ticketMap.set(kvsTicket.issueKey.toUpperCase(), kvsTicket);
   }
 
+  // Only inherit KVS evidence belonging to this Fix Version (prevents cross-milestone evidence leakage).
   const evidenceMap = new Map<string, CertEvidenceLink>();
   for (const kvsEv of kvsState.evidence) {
+    if (kvsEv.fixVersion && kvsEv.fixVersion.trim() !== fixVersion) {
+      continue;
+    }
     evidenceMap.set(kvsEv.ruleId.toUpperCase(), {
       ...kvsEv,
+      fixVersion: kvsEv.fixVersion ?? kvsState.fixVersion,
       ruleId: kvsEv.ruleId.toUpperCase(),
       jiraIssueKeys: [...kvsEv.jiraIssueKeys].sort()
     });
@@ -463,6 +494,7 @@ export function mergeJiraIssuesIntoState(params: {
     if (!existing || (existing.status === 'MISSING' && existing.jiraIssueKeys.length === 0)) {
       evidenceMap.set(ruleId, {
         ruleId,
+        fixVersion,
         status: liveStatus,
         jiraIssueKeys: [...bucket.keys].sort(),
         confluenceSignoffUrl: bucket.confluenceUrl ?? existing?.confluenceSignoffUrl,
@@ -470,9 +502,17 @@ export function mergeJiraIssuesIntoState(params: {
       });
     } else {
       const mergedKeys = [...new Set([...existing.jiraIssueKeys, ...bucket.keys])].sort();
-      const mergedStatus = combineRuleStatuses([existing.status, liveStatus]);
+      // If every previously stored ticket for this rule was re-fetched from live Jira,
+      // live Jira is authoritative (prevents resolved tickets from remaining permanently FAILED).
+      const allExistingRefreshedByLive =
+        existing.jiraIssueKeys.length > 0 &&
+        existing.jiraIssueKeys.every((k) => bucket.keys.has(k));
+      const mergedStatus = allExistingRefreshedByLive
+        ? liveStatus
+        : combineRuleStatuses([existing.status, liveStatus]);
       evidenceMap.set(ruleId, {
         ...existing,
+        fixVersion,
         status: mergedStatus,
         jiraIssueKeys: mergedKeys,
         confluenceSignoffUrl: bucket.confluenceUrl ?? existing.confluenceSignoffUrl
@@ -500,6 +540,7 @@ export function mergeJiraIssuesIntoState(params: {
       liveIssueCount: syncedIssueCount,
       mergedTicketCount: mergedTickets.length,
       mergedRuleEvidenceCount: mergedEvidence.length,
+      ...(truncated ? { truncated: true } : {}),
       warning
     }
   };

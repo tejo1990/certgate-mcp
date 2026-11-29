@@ -1,9 +1,12 @@
 import type { CertRuleDefinition, PlatformId } from './types';
 
 /**
- * Mandatory platform certification gate catalog:
- * - Xbox (`XR-045`, `XR-046`, `XR-055`, `XR-074`), Apple iOS (`IOS-*`), and Valve Steam Deck
- *   Verified (`SDV-*`) use public platform documentation identifiers.
+ * Platform & studio release certification gate catalog (19 gates total):
+ * - Xbox GDK (`XR-045`, `XR-046`, `XR-055`, `XR-074`) use official Microsoft Learn Xbox Requirements IDs.
+ * - Apple iOS (`IOS-ATT-EULA`, `IOS-BG-001`, plus studio UA gate `IOS-OTA-200`) and Valve Steam Deck
+ *   Verified (`SDV-001`–`SDV-004`) are CertGate canonical keys mapped to public Apple App Store Review
+ *   Guidelines (e.g., 5.1.1(v), 5.1.2, default 200 MB cellular prompt) and Steamworks Verified categories
+ *   (Input, Display, Seamlessness, System Support).
  * - Sony PlayStation 5 TRC and Nintendo Switch Lotcheck official clause numbers are strictly
  *   NDA-confidential; CertGate ships explicit NDA-safe studio templates (`PS5-*`, `NSW-*`) so
  *   studios can map internal NDA clauses inside tenant-isolated Forge KVS with zero external egress.
@@ -135,16 +138,16 @@ export const CERT_RULE_MATRIX: readonly CertRuleDefinition[] = [
     severity: 'MANDATORY'
   },
 
-  // Apple iOS App Store
+  // Apple iOS App Store (CertGate Canonical Keys Mapped to Public Apple Guidelines)
   {
     ruleId: 'IOS-OTA-200',
     platform: 'IOS',
     authority: 'APPLE_IOS',
-    title: '200 MB Default Cellular OTA Threshold',
+    title: '200 MB Cellular OTA UA Gate (Studio Policy)',
     requirement:
-      "Keep App Store binary + initial bundle within Apple's default 200 MB cellular download prompt threshold ('Ask If Over 200 MB') to prevent mobile UA install drop-off.",
+      "Keep initial iOS binary + bundle within Apple's default 200 MB cellular download prompt threshold ('Ask If Over 200 MB'). Studio mobile UA conversion gate (not an App Store 4 GB hard submission rejection cap).",
     requiresConfluenceSignoff: false,
-    severity: 'MANDATORY'
+    severity: 'STUDIO_RELEASE_GATE'
   },
   {
     ruleId: 'IOS-ATT-EULA',
@@ -152,7 +155,7 @@ export const CERT_RULE_MATRIX: readonly CertRuleDefinition[] = [
     authority: 'APPLE_IOS',
     title: 'Privacy Manifest, ATT & Account Deletion',
     requirement:
-      'PrivacyInfo.xcprivacy manifest, App Tracking Transparency prompt, EULA, and in-app account deletion verified.',
+      'PrivacyInfo.xcprivacy manifest, App Tracking Transparency prompt (Guideline 5.1.2), EULA, and in-app account deletion (Guideline 5.1.1(v)) verified.',
     requiresConfluenceSignoff: true,
     severity: 'MANDATORY'
   },
@@ -167,7 +170,7 @@ export const CERT_RULE_MATRIX: readonly CertRuleDefinition[] = [
     severity: 'MANDATORY'
   },
 
-  // Valve Steam Deck Verified
+  // Valve Steam Deck Verified (CertGate Canonical Keys Mapped to Steamworks Categories)
   {
     ruleId: 'SDV-001',
     platform: 'STEAM_DECK',
@@ -184,7 +187,7 @@ export const CERT_RULE_MATRIX: readonly CertRuleDefinition[] = [
     authority: 'VALVE_STEAM_DECK',
     title: '1280x800 Legible UI Typography',
     requirement:
-      'All in-game UI text remains legible (>= 12px / 9pt equivalent) at 1280x800 handheld resolution.',
+      'All in-game UI text remains legible (>= 9px Steamworks absolute minimum; 12px+ recommended) at 1280x800 handheld resolution.',
     requiresConfluenceSignoff: false,
     severity: 'MANDATORY'
   },

@@ -18,11 +18,11 @@ export const PLATFORM_BUDGET_CAPS: Readonly<Record<PlatformId, PlatformBudgetCap
     displayName: 'PlayStation 5 (TRC)',
     vramCapMb: 10500,
     ramCapMb: 6000,
-    unifiedMemoryCapMb: 13500,
+    unifiedMemoryCapMb: 12800,
     otaPackageCapMb: 102400,
     shaderVariantCap: 50000,
     warnThresholdRatio: 0.85,
-    notes: '13.5 GB usable unified GDDR6 game pool (~2.5 GB OS reserve) with conservative VRAM/RAM sub-pool caps.'
+    notes: '12.5 GB (12,800 MB) usable unified GDDR6 game pool on base PS5 (~3.5 GB OS reserve) with conservative VRAM/RAM sub-pool caps.'
   },
   XBOX_SERIES: {
     platform: 'XBOX_SERIES',
@@ -110,6 +110,7 @@ function evaluateMetric(params: {
   warnThresholdRatio: number;
   tickets: TicketBudgetEntry[];
   selector: (ticket: TicketBudgetEntry) => number;
+  projectedOverride?: number;
 }): BudgetMetricReport {
   const baseline = assertFiniteNumber(params.baseline, params.metric);
   let deltaTotal = 0;
@@ -132,14 +133,18 @@ function evaluateMetric(params: {
     return a.issueKey.localeCompare(b.issueKey);
   });
 
-  const projectedTotal = round2(Math.max(0, baseline + deltaTotal));
+  const projectedTotal =
+    params.projectedOverride !== undefined
+      ? round2(Math.max(0, params.projectedOverride))
+      : round2(Math.max(0, baseline + deltaTotal));
   const headroom = round2(params.hardCap - projectedTotal);
-  const utilizationRatio = round2(params.hardCap > 0 ? projectedTotal / params.hardCap : 0);
+  const rawRatio = params.hardCap > 0 ? projectedTotal / params.hardCap : 0;
+  const utilizationRatio = round2(rawRatio);
 
   let status: MetricStatus = 'PASS';
   if (projectedTotal > params.hardCap) {
     status = 'FAIL';
-  } else if (utilizationRatio >= params.warnThresholdRatio) {
+  } else if (rawRatio >= params.warnThresholdRatio) {
     status = 'WARN';
   }
 
@@ -181,27 +186,31 @@ export function auditMilestoneBudgets(
         ticket.targetPlatforms.includes(platformId)
     );
 
+    const vramMetric = evaluateMetric({
+      metric: 'vramMb',
+      label: 'VRAM Budget',
+      unit: 'MB',
+      baseline: input.baseline.baseVramMb,
+      hardCap: cap.vramCapMb,
+      warnThresholdRatio: cap.warnThresholdRatio,
+      tickets: applicableTickets,
+      selector: (t) => t.vramDeltaMb
+    });
+
+    const ramMetric = evaluateMetric({
+      metric: 'ramMb',
+      label: 'System RAM Budget',
+      unit: 'MB',
+      baseline: input.baseline.baseRamMb,
+      hardCap: cap.ramCapMb,
+      warnThresholdRatio: cap.warnThresholdRatio,
+      tickets: applicableTickets,
+      selector: (t) => t.ramDeltaMb
+    });
+
     const metrics: BudgetMetricReport[] = [
-      evaluateMetric({
-        metric: 'vramMb',
-        label: 'VRAM Budget',
-        unit: 'MB',
-        baseline: input.baseline.baseVramMb,
-        hardCap: cap.vramCapMb,
-        warnThresholdRatio: cap.warnThresholdRatio,
-        tickets: applicableTickets,
-        selector: (t) => t.vramDeltaMb
-      }),
-      evaluateMetric({
-        metric: 'ramMb',
-        label: 'System RAM Budget',
-        unit: 'MB',
-        baseline: input.baseline.baseRamMb,
-        hardCap: cap.ramCapMb,
-        warnThresholdRatio: cap.warnThresholdRatio,
-        tickets: applicableTickets,
-        selector: (t) => t.ramDeltaMb
-      }),
+      vramMetric,
+      ramMetric,
       ...(cap.unifiedMemoryCapMb !== undefined
         ? [
             evaluateMetric({
@@ -212,7 +221,9 @@ export function auditMilestoneBudgets(
               hardCap: cap.unifiedMemoryCapMb,
               warnThresholdRatio: cap.warnThresholdRatio,
               tickets: applicableTickets,
-              selector: (t) => t.vramDeltaMb + t.ramDeltaMb
+              selector: (t) => t.vramDeltaMb + t.ramDeltaMb,
+              // Conservation invariant: physical unified usage is always clamped VRAM + clamped RAM
+              projectedOverride: vramMetric.projectedTotal + ramMetric.projectedTotal
             })
           ]
         : []),

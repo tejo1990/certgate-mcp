@@ -23,19 +23,24 @@ function isWaiverActive(waiver: CertWaiverRecord, evaluatedAtMs: number): boolea
 function hasValidConfluenceUrl(url: string | undefined): boolean {
   if (!url) return false;
   const trimmed = url.trim();
-  return /^https:\/\/[^/\s]+\.atlassian\.net\/wiki\/[^\s]+$/i.test(trimmed) ||
-    /^https:\/\/[^\s]+\/wiki\/[^\s]+$/i.test(trimmed);
+  // Match jiraMerge.ts strictly so spoofed third-party /wiki/ URLs cannot satisfy Atlassian sign-off.
+  return /^https:\/\/[^/\s]+\.atlassian\.net\/wiki\/[^\s]+$/i.test(trimmed);
 }
 
 export function evaluatePlatformCertChecklist(
   input: CertChecklistInput
 ): CertChecklistResult {
   const platforms = normalizePlatforms(input.platforms);
+  const normalizedProjectKey = input.projectKey.trim().toUpperCase();
   const evaluatedAtMs = input.evaluatedAt ? Date.parse(input.evaluatedAt) : Date.now();
   const safeEvaluatedAtMs = Number.isNaN(evaluatedAtMs) ? Date.now() : evaluatedAtMs;
 
   const evidenceByRule = new Map<string, CertEvidenceLink>();
   for (const item of input.evidence) {
+    // Enforce milestone isolation: skip evidence explicitly bound to another Fix Version.
+    if (item.fixVersion && item.fixVersion.trim() !== input.fixVersion) {
+      continue;
+    }
     evidenceByRule.set(item.ruleId.trim().toUpperCase(), item);
   }
 
@@ -46,7 +51,7 @@ export function evaluatePlatformCertChecklist(
   if (chainVerification.valid) {
     for (const waiver of waivers) {
       if (
-        waiver.projectKey === input.projectKey &&
+        waiver.projectKey.trim().toUpperCase() === normalizedProjectKey &&
         waiver.fixVersion === input.fixVersion &&
         isWaiverActive(waiver, safeEvaluatedAtMs)
       ) {
@@ -77,6 +82,7 @@ export function evaluatePlatformCertChecklist(
               ruleId: rule.ruleId,
               platform: rule.platform,
               authority: rule.authority,
+              severity: rule.severity,
               title: rule.title,
               state: 'WAIVED',
               linkedIssueKeys,
@@ -88,10 +94,11 @@ export function evaluatePlatformCertChecklist(
               ruleId: rule.ruleId,
               platform: rule.platform,
               authority: rule.authority,
+              severity: rule.severity,
               title: rule.title,
               state: 'BLOCKED_MISSING_SIGNOFF',
               linkedIssueKeys,
-              remediation: `Attach a signed Confluence wiki URL (https://<site>/wiki/...) for ${rule.ruleId} (${rule.title}) or log an executive waiver.`
+              remediation: `Attach a signed Confluence Cloud wiki URL (https://<site>.atlassian.net/wiki/...) for ${rule.ruleId} (${rule.title}) or log an executive waiver.`
             };
           }
         } else {
@@ -99,6 +106,7 @@ export function evaluatePlatformCertChecklist(
             ruleId: rule.ruleId,
             platform: rule.platform,
             authority: rule.authority,
+            severity: rule.severity,
             title: rule.title,
             state: 'PASS',
             linkedIssueKeys,
@@ -111,6 +119,7 @@ export function evaluatePlatformCertChecklist(
           ruleId: rule.ruleId,
           platform: rule.platform,
           authority: rule.authority,
+          severity: rule.severity,
           title: rule.title,
           state: 'WAIVED',
           linkedIssueKeys,
@@ -123,6 +132,7 @@ export function evaluatePlatformCertChecklist(
           ruleId: rule.ruleId,
           platform: rule.platform,
           authority: rule.authority,
+          severity: rule.severity,
           title: rule.title,
           state: 'BLOCKED_FAILED',
           linkedIssueKeys,
@@ -134,6 +144,7 @@ export function evaluatePlatformCertChecklist(
           ruleId: rule.ruleId,
           platform: rule.platform,
           authority: rule.authority,
+          severity: rule.severity,
           title: rule.title,
           state: 'BLOCKED_IN_PROGRESS',
           linkedIssueKeys,
@@ -145,6 +156,7 @@ export function evaluatePlatformCertChecklist(
           ruleId: rule.ruleId,
           platform: rule.platform,
           authority: rule.authority,
+          severity: rule.severity,
           title: rule.title,
           state: 'BLOCKED_MISSING',
           linkedIssueKeys,

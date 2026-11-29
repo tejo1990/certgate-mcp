@@ -24,12 +24,13 @@ export const LOCALE_EXPANSION_CEILINGS: Readonly<Record<string, number>> = {
 
 /**
  * Extracts format placeholders across Unity/C# ({0}, {name}, {0:N2})
- * and Unreal/C printf (%s, %d, %.2f, %1$s) while ignoring escaped %% literals.
+ * and Unreal/C printf (%s, %d, %.2f, %1$s) while ignoring escaped %% / {{ / }} literals
+ * and ordinary percentages (e.g., "+20% damage", "50%off", "100%crit").
  */
 export function extractPlaceholders(text: string): string[] {
   const tokens: string[] = [];
-  // Strip escaped double-percent (%%) before matching printf specifiers
-  const sanitized = text.replace(/%%/g, '');
+  // Strip escaped double-percent (%%) and escaped C#/Unity double braces ({{ / }}) first
+  const sanitized = text.replace(/%%/g, '').replace(/\{\{|\}\}/g, '');
 
   const braceRegex = /\{([a-zA-Z0-9_]+(?::[^}]+)?)\}/g;
   let match: RegExpExecArray | null;
@@ -37,10 +38,11 @@ export function extractPlaceholders(text: string): string[] {
     tokens.push(`{${match[1]}}`);
   }
 
-  // Do NOT include space (' ') in printf flags; otherwise ordinary English percentages like
-  // "+20% damage" or "100% critical" falsely match "% d" / "% c".
+  // Negative lookbehind `(?<!\d)` prevents digit-prefixed percentages ("50%off", "20%up",
+  // "20%down", "100%crit", "10%sec") from falsely matching printf specifiers, and omitting
+  // space (' ') from flags prevents "+20% damage" / "100% critical" false positives.
   const printfRegex =
-    /%(?:\d+\$)?[-+#0]*(?:\d+|\*)?(?:\.(?:\d+|\*))?(?:hh|h|ll|l|z|t)?[diuoxXfFeEgGaAcsp]/g;
+    /(?<!\d)%(?:\d+\$)?[-+#0]*(?:\d+|\*)?(?:\.(?:\d+|\*))?(?:hh|h|ll|l|z|t)?[diuoxXfFeEgGaAcsp]/g;
   while ((match = printfRegex.exec(sanitized)) !== null) {
     tokens.push(match[0]);
   }
@@ -56,19 +58,70 @@ export function countLineBreaks(text: string): number {
   return literalNewlines + escapedNewlines + brTags;
 }
 
+const GAMEPAD_PROMPT_TOKENS = new Set([
+  'A',
+  'B',
+  'X',
+  'Y',
+  'LT',
+  'RT',
+  'LB',
+  'RB',
+  'LS',
+  'RS',
+  'L1',
+  'R1',
+  'L2',
+  'R2',
+  'L3',
+  'R3',
+  'ZL',
+  'ZR',
+  'SL',
+  'SR',
+  'DPAD',
+  'D-PAD',
+  'START',
+  'SELECT',
+  'OPTIONS',
+  'SHARE',
+  'MENU',
+  'VIEW'
+]);
+
+function isGamepadPromptToken(
+  rawTag: string,
+  hasAttrs: boolean,
+  isClosing: boolean,
+  fullText: string
+): boolean {
+  if (isClosing || hasAttrs) return false;
+  if (!GAMEPAD_PROMPT_TOKENS.has(rawTag)) return false;
+  // If an explicit closing tag like </B> exists in the string, treat it as paired rich-text markup.
+  const closePattern = new RegExp(`<\\/${rawTag.replace(/-/g, '\\-')}\\s*>`, 'i');
+  return !closePattern.test(fullText);
+}
+
 /**
  * Verifies balanced rich-text tags common in Unity TextMeshPro / Unreal RichTextBlock
- * (e.g., <color=#FF0000>...</color>, <b>...</b>, <i>...</i>).
+ * (e.g., <color=#FF0000>...</color>, <b>...</b>, <i>...</i>) while permitting inline
+ * self-contained controller prompt glyphs like <A> or <LT>.
  */
 export function findUnbalancedMarkup(text: string): string | null {
   const stack: string[] = [];
-  const tagRegex = /<(\/?)([a-zA-Z][a-zA-Z0-9_-]*)(?:=[^>]*)?\s*(\/?)>/g;
+  const tagRegex = /<(\/?)([a-zA-Z][a-zA-Z0-9_-]*)(=[^>]*)?\s*(\/?)>/g;
   let match: RegExpExecArray | null;
 
   while ((match = tagRegex.exec(text)) !== null) {
     const isClosing = match[1] === '/';
-    const tagName = (match[2] ?? '').toLowerCase();
-    const isSelfClosing = match[3] === '/' || tagName === 'br' || tagName === 'sprite';
+    const rawTagName = match[2] ?? '';
+    const tagName = rawTagName.toLowerCase();
+    const hasAttrs = Boolean(match[3]);
+    const isSelfClosing =
+      match[4] === '/' ||
+      tagName === 'br' ||
+      tagName === 'sprite' ||
+      isGamepadPromptToken(rawTagName, hasAttrs, isClosing, text);
 
     if (isSelfClosing) continue;
 
@@ -89,8 +142,18 @@ export function findUnbalancedMarkup(text: string): string | null {
 }
 
 function visibleTextLength(text: string): number {
-  // Strip rich-text markup tags so layout checks measure rendered glyphs, not HTML/TMP tags
-  return text.replace(/<\/?[a-zA-Z][^>]*>/g, '').trim().length;
+  // Strip rich-text markup tags so layout checks measure rendered glyphs,
+  // while counting inline controller prompt glyphs (e.g., <A>, <LT>) as 1 visible icon char.
+  const withoutMarkup = text.replace(
+    /<(\/?)([a-zA-Z][a-zA-Z0-9_-]*)(=[^>]*)?\s*(\/?)>/g,
+    (_full, slash: string, rawTagName: string, attrs: string | undefined) => {
+      if (isGamepadPromptToken(rawTagName, Boolean(attrs), slash === '/', text)) {
+        return '■';
+      }
+      return '';
+    }
+  );
+  return withoutMarkup.trim().length;
 }
 
 function placeholderMultisetKey(tokens: string[]): string {
