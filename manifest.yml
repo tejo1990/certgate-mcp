@@ -186,18 +186,13 @@ modules:
           title: Rule ID
           type: string
           required: true
-          description: Mandatory platform rule ID (e.g., TRC-R4070, XR-045, LOT-002,
+          description: Mandatory platform rule ID (e.g., PS5-SAVE-01, XR-045, NSW-SAVE-02,
             IOS-OTA-200, SDV-001).
         rationale:
           title: Waiver Rationale
           type: string
           required: true
           description: Concrete producer justification (>= 12 characters).
-        approverAccountId:
-          title: Approver Account ID
-          type: string
-          required: false
-          description: Approving producer Atlassian accountId (defaults to caller context).
         expiresAt:
           title: Expiry Timestamp
           type: string
@@ -210,8 +205,8 @@ modules:
       actionVerb: CREATE
       description: >-
         Seeds Forge KVS with the deterministic Patch 1.4.0 certification failure
-        scenario (iOS OTA breach, Switch VRAM breach, TRC/Lotcheck blockers,
-        broken localization) for demos.
+        scenario (iOS OTA breach, Switch Unified Memory breach, PS5/Switch/Steam
+        Deck blockers, broken localization) for demos.
       inputs:
         projectKey:
           title: Project Key

@@ -18,6 +18,9 @@ import { syncProjectStateWithJira } from '../jira/liveSync';
 interface ForgeActionContext {
   accountId?: string;
   cloudId?: string;
+  principal?: {
+    accountId?: string;
+  };
 }
 
 function parsePlatformsParam(raw: unknown): PlatformId[] {
@@ -176,15 +179,21 @@ export async function logCertWaiverAction(
     projectKey: string;
     fixVersion: string;
     ruleId: string;
-    approverAccountId?: string;
     rationale: string;
     expiresAt?: string;
   },
   context?: ForgeActionContext
 ) {
   const projectKey = payload.projectKey?.trim().toUpperCase() || 'GAME';
+  // Security invariant: derive approver identity strictly from authenticated Forge invocation context
+  // (never trust caller-supplied approverAccountId payloads to prevent audit-ledger spoofing).
   const approverAccountId =
-    payload.approverAccountId?.trim() || context?.accountId || 'unknown-approver';
+    context?.accountId?.trim() || context?.principal?.accountId?.trim() || '';
+  if (!approverAccountId) {
+    throw new Error(
+      'Authenticated Atlassian accountId in Forge invocation context is required to sign a certification waiver.'
+    );
+  }
 
   const { waiver, state } = await appendProjectWaiver({
     projectKey,
@@ -192,7 +201,7 @@ export async function logCertWaiverAction(
     ruleId: payload.ruleId,
     approverAccountId,
     rationale: payload.rationale,
-    expiresAt: payload.expiresAt
+    expiresAt: payload.expiresAt?.trim() || undefined
   });
 
   return {

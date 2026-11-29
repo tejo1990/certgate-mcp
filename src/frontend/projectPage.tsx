@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
-  Badge,
   Box,
   Button,
   Code,
@@ -169,6 +168,7 @@ const ProjectPageApp = () => {
   const [dashboard, setDashboard] = useState<DashboardPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [seeding, setSeeding] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [activeWaiverRule, setActiveWaiverRule] = useState<BlockingRule | null>(null);
   const [waiverRationale, setWaiverRationale] = useState('');
@@ -182,9 +182,14 @@ const ProjectPageApp = () => {
 
   const loadDashboard = async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const res = (await invoke('getProjectDashboard', {})) as DashboardPayload;
       setDashboard(res);
+    } catch (err) {
+      setLoadError(
+        err instanceof Error ? err.message : 'Failed to load CertGate Readiness dashboard.'
+      );
     } finally {
       setLoading(false);
     }
@@ -196,11 +201,14 @@ const ProjectPageApp = () => {
 
   const handleSeedDemo = async () => {
     setSeeding(true);
+    setLoadError(null);
     setWaiverNotice(null);
     setActiveWaiverRule(null);
     try {
       const res = (await invoke('seedPatch14Demo', {})) as DashboardPayload;
       setDashboard(res);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Failed to seed Patch 1.4 demo scenario.');
     } finally {
       setSeeding(false);
     }
@@ -257,16 +265,34 @@ const ProjectPageApp = () => {
           text: res.error || 'Failed to record certification waiver.'
         });
       }
+    } catch (err) {
+      setWaiverNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Unexpected error while recording waiver.'
+      });
     } finally {
       setSubmittingWaiver(false);
     }
   };
 
-  if (loading || !dashboard) {
+  if (loading) {
     return (
       <Stack space="space.200">
         <Spinner size="large" />
         <Text>Computing deterministic multi-platform certification matrix...</Text>
+      </Stack>
+    );
+  }
+
+  if (!dashboard) {
+    return (
+      <Stack space="space.200">
+        <SectionMessage appearance="error" title="Unable to Load CertGate Readiness Dashboard">
+          <Text>{loadError || 'Unexpected error communicating with Forge backend.'}</Text>
+        </SectionMessage>
+        <Button appearance="primary" onClick={() => void loadDashboard()}>
+          Retry
+        </Button>
       </Stack>
     );
   }
@@ -310,6 +336,12 @@ const ProjectPageApp = () => {
           </Lozenge>
         )}
       </Inline>
+
+      {loadError && (
+        <SectionMessage appearance="error" title="Action Error">
+          <Text>{loadError}</Text>
+        </SectionMessage>
+      )}
 
       {dashboard.budgetAudit.evaluatedTicketCount === 0 && (
         <SectionMessage appearance="information" title="No Milestone Tickets Recorded Yet">
@@ -539,8 +571,8 @@ const ProjectPageApp = () => {
             <Inline key={offender.issueKey} space="space.150" alignBlock="center" shouldWrap>
               <Strong>{offender.issueKey}</Strong>
               <Text>{offender.summary}</Text>
-              <Badge>{offender.vramDeltaMb} MB VRAM</Badge>
-              <Badge appearance="important">{offender.packageSizeDeltaMb} MB OTA</Badge>
+              <Lozenge appearance="moved">+{offender.vramDeltaMb} MB VRAM</Lozenge>
+              <Lozenge appearance="removed">+{offender.packageSizeDeltaMb} MB OTA</Lozenge>
             </Inline>
           ))}
         </Stack>

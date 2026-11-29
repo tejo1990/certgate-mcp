@@ -64,6 +64,7 @@ const IssuePanelApp = () => {
   const [data, setData] = useState<IssueCertSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const [vramDelta, setVramDelta] = useState('0');
@@ -73,6 +74,7 @@ const IssuePanelApp = () => {
 
   const loadSummary = async () => {
     setLoading(true);
+    setErrorMessage(null);
     try {
       const res = (await invoke('getIssueCertSummary', {})) as IssueCertSummary;
       setData(res);
@@ -82,6 +84,10 @@ const IssuePanelApp = () => {
         setPkgDelta(String(res.ticket.packageSizeDeltaMb));
         setShaderDelta(String(res.ticket.shaderVariantDelta));
       }
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Failed to load CertGate MCP ticket summary.'
+      );
     } finally {
       setLoading(false);
     }
@@ -91,28 +97,59 @@ const IssuePanelApp = () => {
     void loadSummary();
   }, []);
 
+  const parseStrictDelta = (raw: string, fieldName: string): number => {
+    const trimmed = raw.trim();
+    if (trimmed === '') return 0;
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) {
+      throw new Error(`Invalid numeric value for ${fieldName}: "${raw}" (enter plain numbers only).`);
+    }
+    return parsed;
+  };
+
   const handleSaveBudget = async () => {
     setSaving(true);
     setStatusMessage(null);
+    setErrorMessage(null);
     try {
+      const vramNum = parseStrictDelta(vramDelta, 'VRAM Δ');
+      const ramNum = parseStrictDelta(ramDelta, 'RAM Δ');
+      const pkgNum = parseStrictDelta(pkgDelta, 'OTA Size Δ');
+      const shaderNum = parseStrictDelta(shaderDelta, 'Shaders Δ');
+
       await invoke('saveIssueBudget', {
-        vramDeltaMb: Number(vramDelta) || 0,
-        ramDeltaMb: Number(ramDelta) || 0,
-        packageSizeDeltaMb: Number(pkgDelta) || 0,
-        shaderVariantDelta: Number(shaderDelta) || 0
+        vramDeltaMb: vramNum,
+        ramDeltaMb: ramNum,
+        packageSizeDeltaMb: pkgNum,
+        shaderVariantDelta: shaderNum
       });
       setStatusMessage('Saved deterministic ticket budget deltas to Forge KVS.');
       await loadSummary();
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to save ticket budget deltas.');
     } finally {
       setSaving(false);
     }
   };
 
-  if (loading || !data) {
+  if (loading) {
     return (
       <Stack space="space.100">
         <Spinner size="medium" />
         <Text>Loading CertGate MCP ticket diagnostics...</Text>
+      </Stack>
+    );
+  }
+
+  if (!data) {
+    return (
+      <Stack space="space.150">
+        <SectionMessage appearance="error" title="Unable to Load CertGate Diagnostics">
+          <Text>{errorMessage || 'Unexpected error communicating with Forge backend.'}</Text>
+        </SectionMessage>
+        <Button appearance="primary" onClick={() => void loadSummary()}>
+          Retry
+        </Button>
       </Stack>
     );
   }
@@ -136,6 +173,12 @@ const IssuePanelApp = () => {
               .map((p) => `${p.platform} (${p.breachedMetrics.join(', ')})`)
               .join(' | ')}
           </Text>
+        </SectionMessage>
+      )}
+
+      {errorMessage && (
+        <SectionMessage appearance="error" title="Input or Sync Error">
+          <Text>{errorMessage}</Text>
         </SectionMessage>
       )}
 
