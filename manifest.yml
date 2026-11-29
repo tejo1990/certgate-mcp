@@ -109,9 +109,9 @@ modules:
       function: eval-cert-check-fn
       actionVerb: GET
       description: >-
-        Evaluates 19 mandatory PS5 TRC, Xbox XR, Nintendo Lotcheck, iOS, and
-        Steam Deck Verified rules against Jira QA evidence, Confluence
-        sign-offs, and SHA-256 waivers.
+        Evaluates 19 platform & studio release gates (PS5 TRC templates, Xbox
+        XR, Switch templates, iOS, Steam Deck) against Jira QA evidence,
+        Confluence sign-offs, and SHA-256 waivers.
       inputs:
         projectKey:
           title: Project Key
@@ -213,6 +213,13 @@ modules:
           type: string
           required: false
           description: Jira project key to seed (defaults to GAME).
+        confirmOverwrite:
+          title: Confirm Overwrite
+          type: boolean
+          required: false
+          description: >-
+            Set true only when intentionally overwriting existing non-demo
+            tickets or signed SHA-256 waivers.
 
   function:
     - key: ui-resolver

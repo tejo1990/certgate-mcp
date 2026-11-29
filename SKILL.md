@@ -9,8 +9,9 @@ description: >-
 # CertGate MCP — Pre-Merge Game Platform Certification Skill
 
 Use this open-source skill in your IDE coding agent (Claude Code, Cursor, Codex, Antigravity)
-connected to **Atlassian Managed MCP (`https://mcp.atlassian.com/v2/mcp`)** with the **CertGate MCP**
-Forge app (`rovo:mcp` module `certgate-mcp-server`) installed on your Jira Cloud site.
+connected to **Atlassian Managed MCP** (`https://mcp.atlassian.com/v2/mcp` for unified discovery, or
+`https://mcp.atlassian.com/forge/<YOUR_FORGE_APP_ID>` for direct app-scoped custom Forge MCP binding)
+with the **CertGate MCP** Forge app (`rovo:mcp` module `certgate-mcp-server`) installed on your Jira Cloud site.
 
 ## Why This Skill Exists
 
@@ -83,7 +84,9 @@ Only after explicit producer sign-off, call **`log-cert-waiver`** (the approving
 
 ### 5. Zero-Friction Demo Seeding (Judges & Sandbox Evaluation)
 If testing on a fresh Jira Cloud demo site, call **`seed-demo-milestone`** with `{"projectKey": "GAME"}`
-to load the deterministic `Patch 1.4.0` multi-platform failure scenario in under 1 second.
+to load the deterministic `Patch 1.4.0` multi-platform failure scenario in under 1 second. If the project
+already contains non-demo tickets or signed SHA-256 waivers, the tool refuses overwrite by default unless
+`confirmOverwrite: true` is passed explicitly.
 
 ## Required PR Footer Format
 

@@ -12,9 +12,9 @@ Connect **Claude Code**, **Cursor**, **Codex**, or **Antigravity** directly to y
    - Custom Forge `rovo:mcp` tools are **disabled for external MCP clients by default**.
    - As a site administrator, open **Atlassian Administration (`admin.atlassian.com`) → Apps → Sites → `<your-site>.atlassian.net` → Connected apps → CertGate MCP → Details** and toggle **Enable tools ("Expose tools to MCP-compatible apps")**.
 3. **Atlassian Managed MCP Endpoints**
-   - Standard progressive-discovery endpoint: `https://mcp.atlassian.com/v2/mcp`
-   - Full tool-list endpoint (for gateways that require static tool discovery): `https://mcp.atlassian.com/v2/mcp?tools=all`
-   - Direct app-scoped Forge MCP endpoint: `https://mcp.atlassian.com/forge/117b3b2f-0dd9-4f8d-b835-6b41dc836426`
+   - Unified Atlassian MCP progressive-discovery endpoint (Jira/Confluence + enabled Forge apps): `https://mcp.atlassian.com/v2/mcp`
+   - Full tool-list unified endpoint (for gateways that require static tool discovery): `https://mcp.atlassian.com/v2/mcp?tools=all`
+   - Direct app-scoped custom Forge MCP endpoint (recommended when progressive discovery does not surface custom Forge tools automatically): `https://mcp.atlassian.com/forge/<YOUR_FORGE_APP_ID>` *(for the hosted Codegeist 2026 distribution build, `<YOUR_FORGE_APP_ID>` is `117b3b2f-0dd9-4f8d-b835-6b41dc836426`; if you self-deploy via `forge register`, copy the UUID from your own `manifest.yml` `app.id`)*.
 
 ---
 
@@ -61,11 +61,11 @@ Once external tool exposure is enabled in Atlassian Admin and you authenticate a
 
 | Tool Key | Verb | Deterministic Function |
 | :--- | :--- | :--- |
-| `seed-demo-milestone` | `CREATE` | Loads the deterministic `Patch 1.4.0` multi-platform failure scenario into Forge KVS in < 1 second. |
-| `audit-milestone-budgets` | `GET` | Aggregates live Jira Fix Version + KVS deltas for VRAM, RAM, combined Unified Memory (`VRAM + RAM`), OTA size, and shaders across PS5, Xbox S\|X, Switch, iOS 200 MB default cellular OTA threshold, and Steam Deck + returns SHA-256 `auditDigest`. |
-| `evaluate-platform-cert-checklist` | `GET` | Evaluates 19 mandatory gates across official Microsoft GDK Xbox XR (`XR-045`, `XR-046`, `XR-055`, `XR-074`), Valve Steam Deck Verified (`SDV-001`–`004`), Apple iOS (`IOS-*`), and NDA-safe PS5/Switch Studio Templates (`PS5-*`, `NSW-*`) with fail-closed SHA-256 waiver chain validation. |
-| `validate-localization-safety` | `GET` | Validates `{0}`/`{name}`/`%s`/`%d` placeholder parity (without false positives on ordinary English percentages like `"+20% damage"`), `\n`/`<br>` line breaks, rich-text tag balance, `maxChars`, and `de`/`ru` `1.35x` UI overflow. |
-| `log-cert-waiver` | `CREATE` | Appends a human-approved, SHA-256 hash-chained waiver (`rationale >= 12 chars`) to Forge KVS, binding `approverAccountId` strictly from authenticated Forge invocation context. |
+| `seed-demo-milestone` | `CREATE` | Loads the deterministic `Patch 1.4.0` multi-platform failure scenario into Forge KVS in < 1 second (refuses overwriting non-demo data or signed SHA-256 waivers unless `confirmOverwrite: true`). |
+| `audit-milestone-budgets` | `GET` | Aggregates live Jira Fix Version + KVS deltas (`MB`/`GB`) for VRAM, RAM, combined Unified Memory (`VRAM + RAM`: base PS5 `12,800 MB`, Xbox Series S `8,000 MB`, Switch `3,200 MB`, Steam Deck `14,000 MB`), OTA size, and shaders across all 5 targets + returns SHA-256 `auditDigest`. |
+| `evaluate-platform-cert-checklist` | `GET` | Evaluates 19 platform & studio release gates across official Microsoft Learn Xbox GDK XR (`XR-045`, `XR-046`, `XR-055`, `XR-074`), CertGate public-guideline keys for Valve Steam Deck Verified (`SDV-001`–`004`) and Apple iOS (`IOS-ATT-EULA`, `IOS-BG-001`, studio UA gate `IOS-OTA-200`), and NDA-safe PS5/Switch Studio Templates (`PS5-SAVE-01`..`PS5-NET-04`, `NSW-SLEEP-01`..`NSW-LEGAL-04`) with fail-closed SHA-256 waiver chain validation. |
+| `validate-localization-safety` | `GET` | Validates `{0}`/`{name}`/`%s`/`%d` placeholder parity (ignoring `%%`, `{{`/`}}`, and percentages like `"+20% damage"` / `"50%off"`), `\n`/`<br>` line breaks, rich-text tag balance (permitting inline gamepad glyphs `<A>`/`<LT>`), `maxChars`, and `de`/`ru` `1.35x` UI overflow. |
+| `log-cert-waiver` | `CREATE` | Appends a human-approved, SHA-256 hash-chained waiver (`rationale >= 12 chars`) to Forge KVS, binding `approverAccountId` strictly and fail-closed from authenticated Forge invocation context (`context` or `payload.context`). |
 
 ---
 
@@ -95,6 +95,6 @@ Expected PR receipt format (per [`SKILL.md`](../SKILL.md)):
 - **CertGate tools not appearing in tool list (most common cause):**
   1. Confirm the site admin enabled **Atlassian Admin → Apps → Sites → `<your-site>.atlassian.net` → Connected apps → CertGate MCP → Details → Expose tools to MCP-compatible apps**.
   2. Confirm you selected the exact `<your-site>.atlassian.net` site during OAuth 2.1 consent.
-  3. If your client does not trigger progressive discovery automatically, switch the URL to `https://mcp.atlassian.com/v2/mcp?tools=all` or `https://mcp.atlassian.com/forge/117b3b2f-0dd9-4f8d-b835-6b41dc836426`.
+  3. If your client does not trigger progressive discovery automatically, switch the URL to `https://mcp.atlassian.com/v2/mcp?tools=all` or the dedicated app-scoped Forge MCP endpoint `https://mcp.atlassian.com/forge/<YOUR_FORGE_APP_ID>` (replace `<YOUR_FORGE_APP_ID>` with your app UUID from `manifest.yml`, or `117b3b2f-0dd9-4f8d-b835-6b41dc836426` if installed from the hosted Codegeist distribution link).
 - **Live Jira ticket tags not reflected:** Ensure the Jira ticket either belongs to the target Fix Version or carries no conflicting Fix Version with explicit CertGate labels (`vram:+160mb`, `ota:+92mb`, `PS5-SAVE-01:FAILED`, `XR-045`, `NSW-SAVE-02`). Check `jiraSync.mode` (`LIVE_FIX_VERSION`, `LIVE_PROJECT_FALLBACK`, or `KVS_FALLBACK`) and `jiraSync.authContext` (`asUser` vs `asApp_fallback`).
 - **Checking Forge backend execution logs:** Run `forge logs -e production` (or `-e development`) locally to inspect real-time tool invocations.

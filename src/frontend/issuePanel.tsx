@@ -54,10 +54,10 @@ interface IssueCertSummary {
   }>;
 }
 
-function verdictAppearance(verdict: string): 'success' | 'moved' | 'removed' {
+function verdictAppearance(verdict: string): 'success' | 'warning' | 'danger' {
   if (verdict === 'CERT_PASS') return 'success';
-  if (verdict === 'CERT_WARN') return 'moved';
-  return 'removed';
+  if (verdict === 'CERT_WARN') return 'warning';
+  return 'danger';
 }
 
 const IssuePanelApp = () => {
@@ -191,7 +191,7 @@ const IssuePanelApp = () => {
       <Box padding="space.150">
         <Stack space="space.100">
           <Strong>Declared Asset & Shader Budget Deltas</Strong>
-          <Inline space="space.150">
+          <Inline space="space.150" shouldWrap>
             <Stack space="space.050">
               <Label labelFor="vram-delta">VRAM Δ (MB)</Label>
               <Textfield
@@ -225,7 +225,7 @@ const IssuePanelApp = () => {
               />
             </Stack>
           </Inline>
-          <Inline space="space.100">
+          <Inline space="space.100" shouldWrap>
             <Button appearance="primary" isDisabled={saving} onClick={handleSaveBudget}>
               {saving ? 'Saving...' : 'Save Budget Delta'}
             </Button>
@@ -239,9 +239,9 @@ const IssuePanelApp = () => {
       <Stack space="space.100">
         <Strong>Linked Platform Cert Gates ({data.linkedRules.length})</Strong>
         {data.linkedRules.length === 0 ? (
-          <Text>No TRC / XR / Lotcheck / Steam Deck gates linked to this ticket yet.</Text>
+          <Text>No PS5 / Xbox XR / Switch / iOS / Steam Deck gates linked to this ticket yet.</Text>
         ) : (
-          <Inline space="space.100">
+          <Inline space="space.100" shouldWrap>
             {data.linkedRules.map((rule) => (
               <Lozenge
                 key={rule.ruleId}
@@ -249,8 +249,8 @@ const IssuePanelApp = () => {
                   rule.status === 'VERIFIED'
                     ? 'success'
                     : rule.status === 'FAILED'
-                      ? 'removed'
-                      : 'inprogress'
+                      ? 'danger'
+                      : 'information'
                 }
               >
                 {rule.ruleId}: {rule.status}

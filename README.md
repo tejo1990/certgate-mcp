@@ -14,16 +14,16 @@ CertGate MCP brings deterministic certification gating directly into **Jira Clou
 ## Core Deterministic Modules (`src/engine/` & `src/jira/`)
 
 1. **Milestone Hardware & OTA Budget Guard (`audit-milestone-budgets`)**
-   - Aggregates per-ticket `vramDeltaMb`, `ramDeltaMb`, `packageSizeDeltaMb`, and `shaderVariantDelta` across a Jira Fix Version (merging live Jira Cloud issues with Forge KVS).
-   - Enforces **combined Unified Memory (`VRAM + RAM`) ceilings** for shared-pool hardware (**PS5 `13,500 MB`**, **Xbox Series S parity `8,000 MB`**, **Switch `3,200 MB`**, **Steam Deck `14,000 MB`**) alongside conservative VRAM/RAM sub-pool caps and Apple's **default `200 MB` cellular OTA prompt threshold**, ranking `topOffenders` tickets.
+   - Aggregates per-ticket `vramDeltaMb`, `ramDeltaMb`, `packageSizeDeltaMb`, and `shaderVariantDelta` across a Jira Fix Version (merging live Jira Cloud issues with Forge KVS, including `GB`→`MB` text/label parsing and 200-issue truncation warnings).
+   - Enforces **combined Unified Memory (`VRAM + RAM`) ceilings** for shared-pool hardware (**base PS5 `12,800 MB` (`12.5 GB`)**, **Xbox Series S parity `8,000 MB`**, **Switch `3,200 MB`**, **Steam Deck `14,000 MB`**) alongside conservative VRAM/RAM sub-pool caps and Apple's **default `200 MB` cellular OTA prompt threshold**, ranking `topOffenders` tickets.
 2. **Platform Certification Rule Matrix (`evaluate-platform-cert-checklist`)**
-   - Evaluates 19 mandatory gates combining **official public Microsoft Learn Xbox GDK XR IDs (`XR-045`, `XR-046`, `XR-055`, `XR-074`)**, **Valve Steam Deck Verified (`SDV-001`–`004`)**, **Apple iOS (`IOS-*`)**, and **explicit NDA-safe Studio Compliance Templates** for Sony PS5 (`PS5-SAVE-01`–`04`) and Nintendo Switch (`NSW-SLEEP-01`–`04`)—ensuring confidential NDA rule packs stay inside tenant-isolated Forge KVS with zero external egress.
+   - Evaluates 19 platform & studio release gates (18 mandatory platform gates + 1 iOS 200 MB cellular OTA studio UA gate) combining **official public Microsoft Learn Xbox GDK XR IDs (`XR-045`, `XR-046`, `XR-055`, `XR-074`)**, **CertGate canonical keys mapped to public Valve Steamworks Verified categories (`SDV-001`–`004`, incl. `>= 9px` min / `12px+` recommended legibility) and public Apple App Store Review Guidelines (`IOS-ATT-EULA`, `IOS-BG-001`, studio UA gate `IOS-OTA-200`)**, and **explicit NDA-safe Studio Compliance Templates** for Sony PS5 (`PS5-SAVE-01`, `PS5-CTRL-02`, `PS5-SUSP-03`, `PS5-NET-04`) and Nintendo Switch (`NSW-SLEEP-01`, `NSW-SAVE-02`, `NSW-CTRL-03`, `NSW-LEGAL-04`)—ensuring confidential NDA rule packs stay inside tenant-isolated Forge KVS with zero external egress.
 3. **Localization Placeholder & UI Overflow Guard (`validate-localization-safety`)**
-   - Validates `{0}`, `{name}`, `%s`, `%d`, `%1$s` placeholder multiset parity (ignoring `%%` and ordinary English percentages like `"+20% damage"`), `\n` / `<br>` newline parity, balanced rich-text markup (`<color>...</color>`, `<b>...</b>`), hard `maxChars` ceilings, and `de`/`ru` `1.35x` UI expansion ratios.
+   - Validates `{0}`, `{name}`, `%s`, `%d`, `%1$s` placeholder multiset parity (ignoring `%%`, escaped `{{`/`}}`, and percentages like `"+20% damage"` or `"50%off"`), `\n` / `<br>` newline parity, balanced rich-text markup (`<color>...</color>`, `<b>...</b>` while permitting inline gamepad prompt glyphs like `<A>` / `<LT>`), hard `maxChars` ceilings, and `de`/`ru` `1.35x` UI expansion ratios.
 4. **Immutable SHA-256 Waiver Hash Chain (`log-cert-waiver` & 1-Click UI Signing)**
-   - Binds approver attribution strictly to the authenticated Forge invocation `context.accountId`, chains records via `sha256(previousHash + canonicalPayload)` directly from Jira's `CertGate Readiness` page or Rovo/MCP, and enforces fail-closed tamper rejection on every audit.
+   - Binds approver attribution strictly and fail-closed to the authenticated Forge invocation `context.accountId` across both Jira UI (`logWaiverFromUi`) and Rovo/MCP (`logCertWaiverAction`), chains records via `sha256(previousHash + canonicalPayload)`, protects existing state/waivers from accidental demo overwrite (`confirmOverwrite`), and enforces fail-closed tamper rejection on every audit.
 5. **Live Jira Cloud REST v3 Sync (`POST /rest/api/3/search/jql`)**
-   - Reads live Jira issues via `api.asUser().requestJira` first (enforcing caller browse permissions, falling back to `api.asApp()` strictly outside user sessions) with `nextPageToken` pagination, per-metric label/ADF parsing (`vram:+160mb`, `ota:+92mb`), cert tags (`PS5-SAVE-01:FAILED`, `XR-045`, `NSW-SAVE-02`), and Confluence sign-off URLs with fail-closed KVS fallback.
+   - Reads live Jira issues via `api.asUser().requestJira` first (enforcing caller browse permissions and never escalating `NEEDS_AUTHENTICATION` or HTTP `401/403` to `api.asApp()`) with `nextPageToken` pagination, explicit 200-issue truncation warnings, per-metric label/ADF parsing (`vram:+160mb`, `vram:+1.5gb`, `ota:+92mb`), cert tags (`PS5-SAVE-01:FAILED`, `XR-045`, `NSW-SAVE-02`), and Confluence Cloud sign-off URLs with fail-closed KVS fallback.
 
 ## Documentation & Submission Assets
 
@@ -61,7 +61,10 @@ npm run typecheck
 npm test
 ```
 
-## Deploying to a Free 90-Day Rovo Demo Site
+## Installing or Deploying to a Free 90-Day Rovo Demo Site
+
+- **Fastest evaluation (recommended for Codegeist judges):** Install the pre-deployed `production` version directly via the **Developer Console App Distribution sharing link** included on the Devpost submission page—no CLI registration required.
+- **Self-deploying from source:**
 
 ```bash
 forge login
@@ -70,3 +73,13 @@ forge site provision
 forge deploy
 forge install --demo-site
 ```
+
+> **Note on Atlassian's `2027-01-05` `app.rovo` Manifest Enforcement:** As of `@forge/cli@16.0.0` / `@forge/manifest@13.9.1`, `AppSchema` does not yet accept `app.rovo` (`additionalProperties: false`). If you re-deploy from source on or after **January 5, 2027** with a newer `@forge/cli` that enables `app.rovo`, add the following block under `app:` in `manifest.yml` before running `forge deploy`:
+> ```yaml
+> app:
+>   id: ari:cloud:ecosystem::app/<your-app-id>
+>   rovo:
+>     tag: certgate
+>     description: Deterministic game platform certification, unified memory, and localization guard
+>     keywords: [game-cert, vram, localization, waivers]
+> ```

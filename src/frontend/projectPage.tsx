@@ -9,6 +9,7 @@ import ForgeReconciler, {
   Lozenge,
   ProgressBar,
   SectionMessage,
+  SectionMessageAction,
   Spinner,
   Stack,
   Strong,
@@ -86,6 +87,7 @@ interface DashboardPayload {
       issueKey: string;
       summary: string;
       vramDeltaMb: number;
+      ramDeltaMb: number;
       packageSizeDeltaMb: number;
       shaderVariantDelta: number;
     }>;
@@ -117,8 +119,10 @@ interface DashboardPayload {
   };
   jiraSync?: {
     mode: 'LIVE_FIX_VERSION' | 'LIVE_PROJECT_FALLBACK' | 'KVS_FALLBACK';
+    authContext?: 'asUser' | 'asApp_fallback' | 'none';
     liveIssueCount: number;
     mergedTicketCount: number;
+    truncated?: boolean;
     warning?: string;
   };
 }
@@ -158,16 +162,21 @@ const detailCardStyle = xcss({
   padding: 'space.150'
 });
 
-function verdictAppearance(verdict: string): 'success' | 'moved' | 'removed' {
+function verdictAppearance(verdict: string): 'success' | 'warning' | 'danger' {
   if (verdict === 'CERT_PASS') return 'success';
-  if (verdict === 'CERT_WARN') return 'moved';
-  return 'removed';
+  if (verdict === 'CERT_WARN') return 'warning';
+  return 'danger';
+}
+
+function formatSignedDelta(value: number): string {
+  return value > 0 ? `+${value}` : String(value);
 }
 
 const ProjectPageApp = () => {
   const [dashboard, setDashboard] = useState<DashboardPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [seeding, setSeeding] = useState(false);
+  const [confirmingSeedReset, setConfirmingSeedReset] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [activeWaiverRule, setActiveWaiverRule] = useState<BlockingRule | null>(null);
@@ -199,19 +208,32 @@ const ProjectPageApp = () => {
     void loadDashboard();
   }, []);
 
-  const handleSeedDemo = async () => {
+  const executeSeedDemo = async (confirmOverwrite: boolean) => {
     setSeeding(true);
+    setConfirmingSeedReset(false);
     setLoadError(null);
     setWaiverNotice(null);
     setActiveWaiverRule(null);
     try {
-      const res = (await invoke('seedPatch14Demo', {})) as DashboardPayload;
+      const res = (await invoke('seedPatch14Demo', { confirmOverwrite })) as DashboardPayload;
       setDashboard(res);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Failed to seed Patch 1.4 demo scenario.');
     } finally {
       setSeeding(false);
     }
+  };
+
+  const handleSeedDemo = async () => {
+    const hasProtected =
+      Boolean(dashboard) &&
+      (dashboard!.state.waivers.length > 0 ||
+        (!dashboard!.state.seededDemo && dashboard!.budgetAudit.evaluatedTicketCount > 0));
+    if (hasProtected) {
+      setConfirmingSeedReset(true);
+      return;
+    }
+    await executeSeedDemo(false);
   };
 
   const openWaiverForm = (rule: BlockingRule) => {
@@ -326,16 +348,58 @@ const ProjectPageApp = () => {
         <Lozenge appearance={verdictAppearance(dashboard.certAudit.overallVerdict)} isBold>
           CERT MATRIX: {dashboard.certAudit.overallVerdict}
         </Lozenge>
-        <Lozenge appearance={dashboard.waiverChain.valid ? 'success' : 'removed'}>
+        <Lozenge appearance={dashboard.waiverChain.valid ? 'success' : 'danger'}>
           WAIVER CHAIN: {dashboard.waiverChain.valid ? 'SHA-256 VERIFIED' : 'TAMPERED'} (
           {dashboard.waiverChain.checkedCount})
         </Lozenge>
         {dashboard.jiraSync && (
-          <Lozenge appearance={dashboard.jiraSync.mode === 'KVS_FALLBACK' ? 'default' : 'inprogress'}>
-            JIRA SYNC: {dashboard.jiraSync.mode} ({dashboard.jiraSync.liveIssueCount} live)
+          <Lozenge
+            appearance={
+              dashboard.jiraSync.truncated
+                ? 'warning'
+                : dashboard.jiraSync.mode === 'KVS_FALLBACK'
+                  ? 'neutral'
+                  : 'information'
+            }
+          >
+            JIRA SYNC: {dashboard.jiraSync.mode} ({dashboard.jiraSync.liveIssueCount} live
+            {dashboard.jiraSync.truncated ? ' · TRUNCATED' : ''})
           </Lozenge>
         )}
       </Inline>
+
+      {confirmingSeedReset && (
+        <SectionMessage
+          appearance="warning"
+          title="Confirm Destructive Demo Reset"
+          actions={[
+            <SectionMessageAction
+              key="confirm-seed-reset"
+              onClick={() => void executeSeedDemo(true)}
+            >
+              Confirm Overwrite with Demo Seed
+            </SectionMessageAction>,
+            <SectionMessageAction
+              key="cancel-seed-reset"
+              onClick={() => setConfirmingSeedReset(false)}
+            >
+              Cancel
+            </SectionMessageAction>
+          ]}
+        >
+          <Text>
+            Resetting project {dashboard.state.projectKey} to the Patch 1.4.0 demo seed will
+            permanently erase existing tickets and {dashboard.state.waivers.length} signed SHA-256
+            waiver record(s) stored in Forge KVS.
+          </Text>
+        </SectionMessage>
+      )}
+
+      {dashboard.jiraSync?.warning && (
+        <SectionMessage appearance="warning" title="Jira Live Sync Notice">
+          <Text>{dashboard.jiraSync.warning}</Text>
+        </SectionMessage>
+      )}
 
       {loadError && (
         <SectionMessage appearance="error" title="Action Error">
@@ -428,7 +492,7 @@ const ProjectPageApp = () => {
                   Record Immutable SHA-256 Waiver — {activeWaiverRule.ruleId} (
                   {activeWaiverRule.platform} · {activeWaiverRule.title})
                 </Strong>
-                <Lozenge appearance="moved">HUMAN PRODUCER SIGN-OFF</Lozenge>
+                <Lozenge appearance="warning">HUMAN PRODUCER SIGN-OFF</Lozenge>
               </Inline>
               <Stack space="space.050">
                 <Label labelFor="waiver-rationale">
@@ -482,22 +546,20 @@ const ProjectPageApp = () => {
               key={rule.ruleId}
               appearance="error"
               title={`${rule.ruleId} [${rule.platform} · ${rule.authority}] — ${rule.title}`}
+              actions={[
+                <SectionMessageAction
+                  key={`waive-${rule.ruleId}`}
+                  onClick={() => openWaiverForm(rule)}
+                >
+                  {activeWaiverRule?.ruleId === rule.ruleId
+                    ? 'Waiver Form Open Above'
+                    : `Log SHA-256 Waiver for ${rule.ruleId}`}
+                </SectionMessageAction>
+              ]}
             >
-              <Stack space="space.100">
-                <Text>
-                  State: {rule.state} — {rule.remediation}
-                </Text>
-                <Inline space="space.100">
-                  <Button
-                    appearance={activeWaiverRule?.ruleId === rule.ruleId ? 'primary' : 'default'}
-                    onClick={() => openWaiverForm(rule)}
-                  >
-                    {activeWaiverRule?.ruleId === rule.ruleId
-                      ? 'Waiver Form Open Above'
-                      : `Log SHA-256 Waiver for ${rule.ruleId}`}
-                  </Button>
-                </Inline>
-              </Stack>
+              <Text>
+                State: {rule.state} — {rule.remediation}
+              </Text>
             </SectionMessage>
           ))
         )}
@@ -507,13 +569,13 @@ const ProjectPageApp = () => {
             <Stack space="space.100">
               <Inline spread="space-between" alignBlock="center">
                 <Strong>Immutable SHA-256 Waiver Audit Ledger ({dashboard.state.waivers.length})</Strong>
-                <Lozenge appearance={dashboard.waiverChain.valid ? 'success' : 'removed'}>
+                <Lozenge appearance={dashboard.waiverChain.valid ? 'success' : 'danger'}>
                   {dashboard.waiverChain.valid ? 'CHAIN INTACT' : 'TAMPERED'}
                 </Lozenge>
               </Inline>
               {dashboard.state.waivers.map((w) => (
                 <Inline key={w.waiverId} space="space.100" alignBlock="center" shouldWrap>
-                  <Lozenge appearance="inprogress">{w.waiverId}</Lozenge>
+                  <Lozenge appearance="information">{w.waiverId}</Lozenge>
                   <Strong>{w.ruleId}</Strong>
                   <Text>
                     by {w.approverAccountId} — {w.rationale}
@@ -547,7 +609,7 @@ const ProjectPageApp = () => {
                     </Text>
                     <Lozenge
                       appearance={
-                        m.status === 'PASS' ? 'success' : m.status === 'WARN' ? 'moved' : 'removed'
+                        m.status === 'PASS' ? 'success' : m.status === 'WARN' ? 'warning' : 'danger'
                       }
                     >
                       {m.status} ({Math.round(m.utilizationRatio * 100)}%)
@@ -571,8 +633,26 @@ const ProjectPageApp = () => {
             <Inline key={offender.issueKey} space="space.150" alignBlock="center" shouldWrap>
               <Strong>{offender.issueKey}</Strong>
               <Text>{offender.summary}</Text>
-              <Lozenge appearance="moved">+{offender.vramDeltaMb} MB VRAM</Lozenge>
-              <Lozenge appearance="removed">+{offender.packageSizeDeltaMb} MB OTA</Lozenge>
+              {offender.vramDeltaMb !== 0 && (
+                <Lozenge appearance={offender.vramDeltaMb > 0 ? 'warning' : 'success'}>
+                  {formatSignedDelta(offender.vramDeltaMb)} MB VRAM
+                </Lozenge>
+              )}
+              {offender.ramDeltaMb !== 0 && (
+                <Lozenge appearance={offender.ramDeltaMb > 0 ? 'warning' : 'success'}>
+                  {formatSignedDelta(offender.ramDeltaMb)} MB RAM
+                </Lozenge>
+              )}
+              {offender.packageSizeDeltaMb !== 0 && (
+                <Lozenge appearance={offender.packageSizeDeltaMb > 0 ? 'danger' : 'success'}>
+                  {formatSignedDelta(offender.packageSizeDeltaMb)} MB OTA
+                </Lozenge>
+              )}
+              {offender.shaderVariantDelta !== 0 && (
+                <Lozenge appearance={offender.shaderVariantDelta > 0 ? 'information' : 'success'}>
+                  {formatSignedDelta(offender.shaderVariantDelta)} shaders
+                </Lozenge>
+              )}
             </Inline>
           ))}
         </Stack>

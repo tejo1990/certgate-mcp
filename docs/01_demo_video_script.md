@@ -9,7 +9,7 @@
 - **Judging Rubric Coverage (5 × 20%):**
   1. *Potential Impact (20%)* → Opening 30s console cert queue-reset crunch (2–4 week launch slip, tens of thousands of dollars in QA/dev burn) + iOS 200 MB cellular UA wall hook
   2. *Design (20%)* → 5-Platform Executive Readiness Matrix cards + inline 1-Click SHA-256 Waiver signing + Issue Panel
-  3. *Technological Implementation (20%)* → `Runs on Atlassian` zero egress, user-permission-scoped Jira Cloud `/rest/api/3/search/jql` sync (`asUser()` first), Unified Memory (`VRAM + RAM`) physics modeling, non-spoofable fail-closed SHA-256 waiver chain, 31 passing tests
+  3. *Technological Implementation (20%)* → `Runs on Atlassian` zero egress, user-permission-scoped Jira Cloud `/rest/api/3/search/jql` sync (`asUser()` first, never escalating `NEEDS_AUTHENTICATION`), Unified Memory (`VRAM + RAM`) physics modeling, non-spoofable fail-closed SHA-256 waiver chain, 39 passing tests
   4. *Innovation (20%)* → Bridging Jira + Rovo Agent + IDE coding agents (`rovo:mcp` + `SKILL.md`) over one deterministic certification engine with NDA-safe studio templates
   5. *Presentation (20%)* → Crisp English narration, zero fluff, live browser + IDE evidence
 
@@ -50,7 +50,7 @@
 - **Narration (~150 words):**
   > "Inside Jira, CertGate MCP renders a native Forge UI Kit Project Page. With one click—and merged automatically with live Jira issues via `api.asUser().requestJira` against Jira Cloud's `/rest/api/3/search/jql` API—producers get an instant five-platform executive readiness matrix.
   >
-  > Look at Patch 1.4.0 right now: Xbox passes all four official Microsoft GDK XR gates and stays well under its 8-gigabyte Series S parity pool. iOS breaches three ceilings—128% shader variants, Jetsam VRAM, and 224 megabytes against Apple's default 200-megabyte cellular OTA threshold. And look at Nintendo Switch: VRAM alone is 2,340 megabytes and RAM alone is 1,682 megabytes—both under their sub-pool limits. Because CertGate enforces real **Unified Memory (`VRAM + RAM`)** ceilings—3.2 gigabytes on Switch, 8 on Xbox Series S, 13.5 on PS5, 14 on Steam Deck—it catches the 4,022-megabyte combined overflow and ranks the exact offender tickets: `GAME-101` and `GAME-102`."
+  > Look at Patch 1.4.0 right now: Xbox passes all four official Microsoft GDK XR gates and stays well under its 8-gigabyte Series S parity pool. iOS breaches three ceilings—128% shader variants, Jetsam VRAM, and 224 megabytes against Apple's default 200-megabyte cellular OTA threshold. And look at Nintendo Switch: VRAM alone is 2,340 megabytes and RAM alone is 1,682 megabytes—both under their sub-pool limits. Because CertGate enforces real **Unified Memory (`VRAM + RAM`)** ceilings—3.2 gigabytes on Switch, 8 on Xbox Series S, 12.5 on base PS5, 14 on Steam Deck—it catches the 4,022-megabyte combined overflow and ranks the exact offender tickets: `GAME-101` and `GAME-102`."
 
 *(Quick 8-second switch to Tab 2: real Jira issue `GAME-1` showing the **CertGate MCP Issue Panel** with linked `XR-046: VERIFIED` lozenge and editable VRAM/RAM/OTA/Shader inputs.)*
 
@@ -58,7 +58,7 @@
 
 ### [1:30 – 2:15] Live 1-Click Fail-Closed SHA-256 Waiver Chain *(Design + Innovation)*
 - **Visual:** Back on Tab 1, **Section 1 — Blocking Certification Gates & 1-Click SHA-256 Waivers**.
-  1. Point to the 4 blocking cards: `PS5-SAVE-01` (NDA-safe PS5 Studio Template `FAILED`), `NSW-SAVE-02` (NDA-safe Switch Studio Template `MISSING`), `IOS-OTA-200` (`FAILED`), and `SDV-001` (Steam Deck glyph parity `IN_PROGRESS`).
+  1. Point to the 4 blocking cards: `PS5-SAVE-01` (NDA-safe PS5 Studio Template `FAILED`), `NSW-SAVE-02` (NDA-safe Switch Studio Template `MISSING`), `IOS-OTA-200` (Studio cellular UA gate `FAILED`), and `SDV-001` (Steam Deck glyph parity `IN_PROGRESS`).
   2. Click **`Log SHA-256 Waiver for SDV-001`**.
   3. Show the inline producer sign-off form (rationale >= 12 chars, optional ISO expiry).
   4. Click **`Sign & Append SHA-256 Waiver`**.
@@ -90,7 +90,7 @@
 
 ### [3:10 – 4:00] External IDE Coding Agent via `rovo:mcp` + Open-Source `SKILL.md` *(Best App with Atlassian MCP)*
 - **Visual:** Switch to Tab 3 (IDE — Claude Code / Cursor).
-  1. Briefly show [`SKILL.md`](../SKILL.md) (5 seconds) and `.cursor/mcp.json` / `/mcp` connected to **`https://mcp.atlassian.com/v2/mcp`** via OAuth 2.1 (after enabling the site admin Connected Apps MCP toggle).
+  1. Briefly show [`SKILL.md`](../SKILL.md) (5 seconds) and `.cursor/mcp.json` / `/mcp` connected to **`https://mcp.atlassian.com/v2/mcp`** (or the direct app-scoped `/forge/<appId>` endpoint) via OAuth 2.1 (after enabling the site admin Connected Apps MCP toggle).
   2. Run a live pre-merge prompt in the IDE agent:
      > *"Before I open a PR for Patch 1.4.0 in project GAME, run CertGate MCP `audit-milestone-budgets` and `evaluate-platform-cert-checklist` and block merge if any platform is at risk."*
   3. Show the IDE agent calling Atlassian Managed MCP (`rovo:mcp`) directly, receiving `CERT_REJECT_RISK`, listing `GAME-101`, `GAME-102`, `PS5-SAVE-01`, and `NSW-SAVE-02`, and formatting the SHA-256 `[CertGate MCP]` PR gate receipt.
@@ -104,10 +104,10 @@
 ### [4:00 – 4:30] Architecture Proof & Closing *(Tech Quality + Presentation)*
 - **Visual:** Quick glance at terminal / slide showing:
   - `manifest.yml` (`rovo:mcp`, `rovo:agent`, `rovo:skill`, `action`, `jira:issuePanel`, `jira:projectPage`)
-  - `vitest run` (`31/31 passed`, including official `@forge/manifest` validation)
+  - `vitest run` (`39/39 passed`, including official `@forge/manifest` validation)
   - `forge deploy -e production` output line: **`eligible for the Runs on Atlassian program`**
 - **Narration (~75 words):**
-  > "Under the hood, CertGate MCP is 100% **`Runs on Atlassian`** eligible: zero external network egress, zero `@forge/llm` token billing, pure deterministic TypeScript with real Unified Memory ceilings, user-permission-scoped Jira Cloud JQL sync, fail-closed SHA-256 waiver chains, and 31 automated unit and manifest-schema tests.
+  > "Under the hood, CertGate MCP is 100% **`Runs on Atlassian`** eligible: zero external network egress, zero `@forge/llm` token billing, pure deterministic TypeScript with real Unified Memory ceilings, user-permission-scoped Jira Cloud JQL sync, fail-closed SHA-256 waiver chains, and 39 automated unit and manifest-schema tests.
   >
   > One deterministic certification source of truth—shared simultaneously across Jira UI, Rovo Agents, and your IDE coding agents via Atlassian MCP. Build with context. Ship every platform with confidence. Thanks for watching!"
 
