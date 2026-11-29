@@ -30,7 +30,12 @@ export function escapeJqlString(value: string): string {
 
 function isMissingUserContextError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
-  return /user\s+context|offline\s+user|no\s+user|asUser|not\s+available\s+in\s+this\s+context|NEEDS_AUTHENTICATION/i.test(
+  // Security invariant: NEVER treat NEEDS_AUTHENTICATION / OAuth consent denials as missing user context.
+  // Escalating an unconsented or unauthorized caller to api.asApp() would bypass Jira browse permissions.
+  if (/NEEDS_AUTHENTICATION|consent|unauthorized|forbidden|\b401\b|\b403\b/i.test(msg)) {
+    return false;
+  }
+  return /user\s+context|offline\s+user|no\s+user\s+context|not\s+available\s+in\s+this\s+context|asUser\(\)\s+cannot\s+be\s+used/i.test(
     msg
   );
 }
@@ -70,11 +75,13 @@ async function queryJiraByJql(jql: string): Promise<{
   status: number;
   authContext: 'asUser' | 'asApp_fallback';
   issues: JiraRawIssue[];
+  truncated: boolean;
   errorText?: string;
 }> {
   const issues: JiraRawIssue[] = [];
   let nextPageToken: string | undefined;
   let lastAuthContext: 'asUser' | 'asApp_fallback' = 'asUser';
+  let truncated = false;
 
   for (let page = 0; page < MAX_PAGES; page += 1) {
     const body: Record<string, unknown> = {
@@ -96,6 +103,7 @@ async function queryJiraByJql(jql: string): Promise<{
         status: response.status,
         authContext,
         issues: [],
+        truncated: false,
         errorText
       };
     }
@@ -106,17 +114,28 @@ async function queryJiraByJql(jql: string): Promise<{
     }
 
     if (!data.nextPageToken || data.isLast) {
+      nextPageToken = undefined;
       break;
     }
     nextPageToken = data.nextPageToken;
+    if (page === MAX_PAGES - 1) {
+      truncated = true;
+    }
   }
 
   return {
     ok: true,
     status: 200,
     authContext: lastAuthContext,
-    issues
+    issues,
+    truncated
   };
+}
+
+function buildTruncationWarning(baseWarning: string | undefined, truncated: boolean): string | undefined {
+  if (!truncated) return baseWarning;
+  const truncMsg = `Jira JQL sync hit the ${MAX_PAGES * PAGE_SIZE}-issue scan cap (additional issues were truncated); scope issues with a Fix Version to ensure complete coverage.`;
+  return baseWarning ? `${baseWarning} ${truncMsg}` : truncMsg;
 }
 
 /**
@@ -143,7 +162,9 @@ export async function syncProjectStateWithJira(params: {
         liveIssues: exactResult.issues,
         fixVersion,
         mode: 'LIVE_FIX_VERSION',
-        authContext: exactResult.authContext
+        authContext: exactResult.authContext,
+        truncated: exactResult.truncated,
+        warning: buildTruncationWarning(undefined, exactResult.truncated)
       });
     }
 
@@ -153,16 +174,18 @@ export async function syncProjectStateWithJira(params: {
       const projectJql = `project = "${escapeJqlString(projectKey)}" ORDER BY key ASC`;
       const projectResult = await queryJiraByJql(projectJql);
       if (projectResult.ok) {
+        const baseWarn = exactResult.ok
+          ? undefined
+          : `Fix Version "${fixVersion}" not yet defined in Jira project ${projectKey}; synced CertGate-tagged project issues.`;
         return mergeJiraIssuesIntoState({
           kvsState: params.kvsState,
           liveIssues: projectResult.issues,
           fixVersion,
           mode: 'LIVE_PROJECT_FALLBACK',
           authContext: projectResult.authContext,
+          truncated: projectResult.truncated,
           filterUntaggedLiveIssues: true,
-          warning: exactResult.ok
-            ? undefined
-            : `Fix Version "${fixVersion}" not yet defined in Jira project ${projectKey}; synced CertGate-tagged project issues.`
+          warning: buildTruncationWarning(baseWarn, projectResult.truncated)
         });
       }
       return mergeJiraIssuesIntoState({

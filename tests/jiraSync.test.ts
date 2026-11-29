@@ -214,6 +214,37 @@ describe('Jira ADF/label parsing and deterministic KVS merge', () => {
     expect(xr045.status).toBe('FAILED');
     expect(xr045.jiraIssueKeys).toContain('GAME-551');
   });
+
+  it('converts GB budget units to MB and upgrades stale KVS FAILED status when the same Jira ticket resolves to Done', () => {
+    const kvsState = buildPatch14DemoSeed('GAME');
+    const liveIssues: JiraRawIssue[] = [
+      {
+        key: 'GAME-103',
+        fields: {
+          summary: 'Cloud Save Auto-Sync fixed and verified',
+          labels: ['PS5-SAVE-01', 'ram:+1.5gb'],
+          description: 'VRAM: +2 GB | Signed https://studio.atlassian.net/wiki/spaces/CERT/pages/200/PS5',
+          status: { name: 'Done', statusCategory: { key: 'done' } },
+          fixVersions: [{ name: 'Patch 1.4.0' }]
+        }
+      }
+    ];
+
+    const { state } = mergeJiraIssuesIntoState({
+      kvsState,
+      liveIssues,
+      fixVersion: 'Patch 1.4.0',
+      mode: 'LIVE_FIX_VERSION'
+    });
+
+    const t103 = state.tickets.find((t) => t.issueKey === 'GAME-103')!;
+    expect(t103.vramDeltaMb).toBe(2048);
+    expect(t103.ramDeltaMb).toBe(1536);
+
+    const ps5Save = state.evidence.find((e) => e.ruleId === 'PS5-SAVE-01')!;
+    expect(ps5Save.status).toBe('VERIFIED');
+    expect(ps5Save.confluenceSignoffUrl).toContain('/pages/200/PS5');
+  });
 });
 
 describe('syncProjectStateWithJira (@forge/api asUser-first mocked)', () => {
@@ -379,5 +410,57 @@ describe('syncProjectStateWithJira (@forge/api asUser-first mocked)', () => {
     expect(syncMeta.liveIssueCount).toBe(0);
     expect(syncMeta.warning).toContain('Network timeout');
     expect(state.tickets).toHaveLength(5);
+  });
+
+  it('never escalates NEEDS_AUTHENTICATION_ERR from api.asUser() to api.asApp()', async () => {
+    requestJiraAsUserMock.mockRejectedValueOnce(
+      new Error('NEEDS_AUTHENTICATION_ERR: User has not granted OAuth consent')
+    );
+
+    const kvsState = buildPatch14DemoSeed('GAME');
+    const { syncMeta } = await syncProjectStateWithJira({
+      projectKey: 'GAME',
+      fixVersion: 'Patch 1.4.0',
+      kvsState
+    });
+
+    expect(requestJiraAsUserMock).toHaveBeenCalledTimes(1);
+    expect(requestJiraAsAppMock).not.toHaveBeenCalled();
+    expect(syncMeta.mode).toBe('KVS_FALLBACK');
+    expect(syncMeta.authContext).toBe('none');
+    expect(syncMeta.warning).toContain('NEEDS_AUTHENTICATION_ERR');
+  });
+
+  it('marks syncMeta.truncated=true with warning when JQL pagination hits MAX_PAGES (200 issues)', async () => {
+    for (let i = 1; i <= 4; i += 1) {
+      requestJiraAsUserMock.mockResolvedValueOnce(
+        makeJsonResponse({
+          issues: [
+            {
+              key: `GAME-80${i}`,
+              fields: {
+                summary: `Batch ${i} ticket`,
+                labels: ['vram:+10mb'],
+                fixVersions: [{ name: 'Patch 1.4.0' }]
+              }
+            }
+          ],
+          nextPageToken: `token-after-page-${i}`,
+          isLast: false
+        })
+      );
+    }
+
+    const kvsState = buildPatch14DemoSeed('GAME');
+    const { syncMeta } = await syncProjectStateWithJira({
+      projectKey: 'GAME',
+      fixVersion: 'Patch 1.4.0',
+      kvsState
+    });
+
+    expect(requestJiraAsUserMock).toHaveBeenCalledTimes(4);
+    expect(syncMeta.mode).toBe('LIVE_FIX_VERSION');
+    expect(syncMeta.truncated).toBe(true);
+    expect(syncMeta.warning).toContain('200-issue scan cap');
   });
 });

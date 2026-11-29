@@ -91,6 +91,18 @@ function extractIssueKey(context: Record<string, unknown>, payloadIssueKey?: str
   return 'GAME-101';
 }
 
+function extractAuthenticatedAccountId(context: Record<string, unknown>): string {
+  const direct = context.accountId;
+  if (typeof direct === 'string' && direct.trim().length > 0) {
+    return direct.trim();
+  }
+  const principal = context.principal as { accountId?: unknown } | undefined;
+  if (typeof principal?.accountId === 'string' && principal.accountId.trim().length > 0) {
+    return principal.accountId.trim();
+  }
+  return '';
+}
+
 resolver.define('getProjectDashboard', async ({ payload, context }) => {
   const projectKey = extractProjectKey(
     context as Record<string, unknown>,
@@ -100,11 +112,15 @@ resolver.define('getProjectDashboard', async ({ payload, context }) => {
 });
 
 resolver.define('seedPatch14Demo', async ({ payload, context }) => {
-  const projectKey = extractProjectKey(
-    context as Record<string, unknown>,
-    (payload as { projectKey?: string } | undefined)?.projectKey
-  );
-  await seedDemoProjectState(projectKey);
+  const p = (payload ?? {}) as { projectKey?: string; confirmOverwrite?: boolean };
+  const ctx = context as Record<string, unknown>;
+  const projectKey = extractProjectKey(ctx, p.projectKey);
+  if (p.confirmOverwrite && !extractAuthenticatedAccountId(ctx)) {
+    throw new Error(
+      'Authenticated Atlassian accountId in Forge invocation context is required to overwrite existing CertGate state.'
+    );
+  }
+  await seedDemoProjectState(projectKey, { confirmOverwrite: Boolean(p.confirmOverwrite) });
   return buildDashboardPayload(projectKey);
 });
 
@@ -113,32 +129,52 @@ resolver.define('getIssueCertSummary', async ({ payload, context }) => {
   const projectKey = extractProjectKey(context as Record<string, unknown>, p.projectKey);
   const issueKey = extractIssueKey(context as Record<string, unknown>, p.issueKey);
   const kvsState = await getProjectState(projectKey);
+  const existingKvsTicket = kvsState.tickets.find((t) => t.issueKey === issueKey);
+  const targetFixVersion = existingKvsTicket?.fixVersion || kvsState.fixVersion;
+
   const { state, syncMeta } = await syncProjectStateWithJira({
     projectKey: kvsState.projectKey,
-    fixVersion: kvsState.fixVersion,
+    fixVersion: targetFixVersion,
     kvsState
   });
 
-  const ticket = state.tickets.find((t) => t.issueKey === issueKey) ?? null;
-  const linkedRules = state.evidence.filter((e) => e.jiraIssueKeys.includes(issueKey));
+  const ticket = state.tickets.find((t) => t.issueKey === issueKey) ?? existingKvsTicket ?? null;
+  const effectiveFixVersion = ticket?.fixVersion || state.fixVersion;
+  const linkedRules = state.evidence.filter(
+    (e) =>
+      (!e.fixVersion || e.fixVersion === effectiveFixVersion) &&
+      e.jiraIssueKeys.includes(issueKey)
+  );
   const localeEntries: LocaleEntryInput[] = state.localeSamplesByIssue[issueKey] ?? [];
   const localeAudit =
     localeEntries.length > 0
       ? validateLocalizationSafety({ issueKey, entries: localeEntries })
       : null;
 
+  const scopedBaseline =
+    state.baseline.fixVersion === effectiveFixVersion
+      ? state.baseline
+      : {
+          projectKey: state.projectKey,
+          fixVersion: effectiveFixVersion,
+          baseVramMb: 0,
+          baseRamMb: 0,
+          basePackageSizeMb: 0,
+          baseShaderVariants: 0
+        };
+
   const budgetAudit = auditMilestoneBudgets({
     projectKey: state.projectKey,
-    fixVersion: state.fixVersion,
+    fixVersion: effectiveFixVersion,
     targetPlatforms: state.targetPlatforms,
-    baseline: state.baseline,
+    baseline: scopedBaseline,
     tickets: state.tickets
   });
 
   return {
     projectKey,
     issueKey,
-    fixVersion: state.fixVersion,
+    fixVersion: effectiveFixVersion,
     jiraSync: syncMeta,
     ticket,
     linkedRules,
@@ -154,6 +190,14 @@ resolver.define('getIssueCertSummary', async ({ payload, context }) => {
 });
 
 resolver.define('saveIssueBudget', async ({ payload, context }) => {
+  const ctx = context as Record<string, unknown>;
+  const accountId = extractAuthenticatedAccountId(ctx);
+  if (!accountId) {
+    throw new Error(
+      'Authenticated Atlassian accountId in Forge invocation context is required to save ticket budget deltas.'
+    );
+  }
+
   const p = payload as {
     projectKey?: string;
     issueKey?: string;
@@ -164,18 +208,30 @@ resolver.define('saveIssueBudget', async ({ payload, context }) => {
     packageSizeDeltaMb: number;
     shaderVariantDelta: number;
   };
-  const projectKey = extractProjectKey(context as Record<string, unknown>, p.projectKey);
-  const issueKey = extractIssueKey(context as Record<string, unknown>, p.issueKey);
+  const projectKey = extractProjectKey(ctx, p.projectKey);
+  const issueKey = extractIssueKey(ctx, p.issueKey);
   const current = await getProjectState(projectKey);
+  const existingTicket = current.tickets.find((t) => t.issueKey === issueKey);
+
+  const parseFiniteDelta = (val: unknown, label: string): number => {
+    const num = Number(val);
+    if (!Number.isFinite(num)) {
+      throw new Error(`Invalid numeric value for ${label}: ${String(val)}`);
+    }
+    return num;
+  };
 
   const entry: TicketBudgetEntry = {
     issueKey,
-    summary: p.summary?.trim() || `${issueKey} declared asset budget`,
-    fixVersion: p.fixVersion?.trim() || current.fixVersion,
-    vramDeltaMb: Number(p.vramDeltaMb) || 0,
-    ramDeltaMb: Number(p.ramDeltaMb) || 0,
-    packageSizeDeltaMb: Number(p.packageSizeDeltaMb) || 0,
-    shaderVariantDelta: Number(p.shaderVariantDelta) || 0,
+    summary: p.summary?.trim() || existingTicket?.summary || `${issueKey} declared asset budget`,
+    fixVersion: p.fixVersion?.trim() || existingTicket?.fixVersion || current.fixVersion,
+    vramDeltaMb: parseFiniteDelta(p.vramDeltaMb, 'vramDeltaMb'),
+    ramDeltaMb: parseFiniteDelta(p.ramDeltaMb, 'ramDeltaMb'),
+    packageSizeDeltaMb: parseFiniteDelta(p.packageSizeDeltaMb, 'packageSizeDeltaMb'),
+    shaderVariantDelta: parseFiniteDelta(p.shaderVariantDelta, 'shaderVariantDelta'),
+    targetPlatforms: existingTicket?.targetPlatforms,
+    certRuleEvidence: existingTicket?.certRuleEvidence,
+    confluenceSignoffUrls: existingTicket?.confluenceSignoffUrls,
     updatedAt: new Date().toISOString()
   };
 
@@ -191,11 +247,17 @@ resolver.define('logWaiverFromUi', async ({ payload, context }) => {
     rationale: string;
     expiresAt?: string;
   };
-  const projectKey = extractProjectKey(context as Record<string, unknown>, p.projectKey);
-  const accountId =
-    typeof (context as Record<string, unknown>).accountId === 'string'
-      ? String((context as Record<string, unknown>).accountId)
-      : 'jira-release-producer';
+  const ctx = context as Record<string, unknown>;
+  const projectKey = extractProjectKey(ctx, p.projectKey);
+  // Security invariant (fail-closed): NEVER fall back to a hardcoded/spoofed approver ID.
+  const accountId = extractAuthenticatedAccountId(ctx);
+  if (!accountId) {
+    return {
+      status: 'ERROR',
+      error:
+        'Authenticated Atlassian accountId in Forge invocation context is required to sign a certification waiver.'
+    };
+  }
 
   try {
     const { waiver } = await appendProjectWaiver({

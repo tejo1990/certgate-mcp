@@ -160,4 +160,66 @@ describe('5-platform summary matrix cards & logWaiverFromUi resolver', () => {
     expect(steamAfter.waivedRules).toBe(1);
     expect(steamAfter.blockedRules).toBe(0);
   });
+
+  it('fails closed on missing context.accountId in logWaiverFromUi, protects waivers from seedPatch14Demo, and preserves ticket metadata on saveIssueBudget', async () => {
+    const seedFn = resolverHandlers.get('seedPatch14Demo')!;
+    const waiverFn = resolverHandlers.get('logWaiverFromUi')!;
+    const saveBudgetFn = resolverHandlers.get('saveIssueBudget')!;
+    const summaryFn = resolverHandlers.get('getIssueCertSummary')!;
+
+    const authedCtx = {
+      accountId: 'acc-producer-99',
+      extension: { project: { key: 'GAME' }, issue: { key: 'GAME-103' } }
+    };
+    await seedFn({ payload: {}, context: authedCtx });
+
+    // Missing accountId in UI resolver must NEVER fall back to a hardcoded ID
+    const unauthWaiver = (await waiverFn({
+      payload: {
+        projectKey: 'GAME',
+        fixVersion: 'Patch 1.4.0',
+        ruleId: 'SDV-001',
+        rationale: 'Attempting unauthenticated waiver signing from UI.'
+      },
+      context: { extension: { project: { key: 'GAME' } } }
+    })) as { status: string; error?: string };
+    expect(unauthWaiver.status).toBe('ERROR');
+    expect(unauthWaiver.error).toContain('Authenticated Atlassian accountId');
+
+    // Editing GAME-103 budget via Issue Panel must preserve its existing certRuleEvidence & summary
+    const saveRes = (await saveBudgetFn({
+      payload: {
+        vramDeltaMb: 12,
+        ramDeltaMb: 28,
+        packageSizeDeltaMb: 2,
+        shaderVariantDelta: 0
+      },
+      context: authedCtx
+    })) as { status: string; entry: { summary: string; certRuleEvidence?: Record<string, string> } };
+    expect(saveRes.status).toBe('SAVED');
+    expect(saveRes.entry.summary).toBe('Cloud Save Auto-Sync & Slot Migration Refactor');
+    expect(saveRes.entry.certRuleEvidence?.['PS5-SAVE-01']).toBe('FAILED');
+
+    const issueSummary = (await summaryFn({ payload: {}, context: authedCtx })) as {
+      linkedRules: Array<{ ruleId: string }>;
+    };
+    expect(issueSummary.linkedRules.some((r) => r.ruleId === 'PS5-SAVE-01')).toBe(true);
+
+    // Record a waiver, then verify seedPatch14Demo refuses overwrite unless confirmOverwrite=true
+    await waiverFn({
+      payload: {
+        projectKey: 'GAME',
+        fixVersion: 'Patch 1.4.0',
+        ruleId: 'SDV-001',
+        rationale: 'Producer signed Steam Deck deferral waiver before testing seed guard.'
+      },
+      context: authedCtx
+    });
+    await expect(seedFn({ payload: {}, context: authedCtx })).rejects.toThrow(
+      /Refusing to overwrite existing CertGate state/
+    );
+    await expect(
+      seedFn({ payload: { confirmOverwrite: true }, context: authedCtx })
+    ).resolves.toBeDefined();
+  });
 });

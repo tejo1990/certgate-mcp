@@ -95,4 +95,49 @@ describe('Forge Rovo/MCP action handlers (with mocked Forge KVS)', () => {
       })
     ).rejects.toThrow(/Authenticated Atlassian accountId/);
   });
+
+  it('supports Rovo payload.context.principal.accountId, protects signed waivers from accidental demo seed wipe, validates malformed JSON, and isolates cross-milestone baselines', async () => {
+    await seedDemoMilestoneAction({ projectKey: 'GAME' });
+
+    // Rovo runtime can inject caller context under payload.context
+    const rovoWaiver = await logCertWaiverAction({
+      projectKey: 'GAME',
+      fixVersion: 'Patch 1.4.0',
+      ruleId: 'SDV-001',
+      rationale: 'Approved via Rovo action payload.context attribution.',
+      context: { principal: { accountId: 'acc-rovo-42' } }
+    });
+    expect(rovoWaiver.waiver.approverAccountId).toBe('acc-rovo-42');
+
+    // Re-seeding over signed waivers fails closed unless confirmOverwrite=true
+    await expect(seedDemoMilestoneAction({ projectKey: 'GAME' })).rejects.toThrow(
+      /Refusing to overwrite existing CertGate state/
+    );
+    const resetRes = await seedDemoMilestoneAction({
+      projectKey: 'GAME',
+      confirmOverwrite: true
+    });
+    expect(resetRes.status).toBe('DEMO_SEEDED');
+
+    // Cross-milestone budget audit must NOT inherit Patch 1.4.0 demo baseline (1700/1200 MB)
+    const nextPatchBudget = await auditMilestoneBudgetsAction({
+      projectKey: 'GAME',
+      fixVersion: 'Patch 1.5.0',
+      targetPlatforms: 'SWITCH'
+    });
+    expect(nextPatchBudget.evaluatedTicketCount).toBe(0);
+    expect(nextPatchBudget.overallVerdict).toBe('CERT_PASS');
+    expect(nextPatchBudget.note).toContain('Patch 1.5.0');
+
+    // Malformed JSON / missing translations schema returns clean descriptive errors (not raw TypeError/SyntaxError)
+    await expect(
+      auditMilestoneBudgetsAction({ projectKey: 'GAME', targetPlatforms: '[bad-json' })
+    ).rejects.toThrow(/Invalid JSON array for targetPlatforms/);
+    await expect(
+      validateLocalizationSafetyAction({
+        issueKey: 'GAME-104',
+        localeEntriesJson: '[{"key":"only_key_no_translations"}]'
+      })
+    ).rejects.toThrow(/translations must be a key-value object/);
+  });
 });

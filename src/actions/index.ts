@@ -23,6 +23,25 @@ interface ForgeActionContext {
   };
 }
 
+function extractCallerAccountId(
+  payload: Record<string, unknown> | undefined,
+  context: ForgeActionContext | undefined
+): string {
+  const payloadCtx = (payload?.context ?? undefined) as ForgeActionContext | undefined;
+  const candidates = [
+    context?.accountId,
+    context?.principal?.accountId,
+    payloadCtx?.accountId,
+    payloadCtx?.principal?.accountId
+  ];
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && candidate.trim().length > 0) {
+      return candidate.trim();
+    }
+  }
+  return '';
+}
+
 function parsePlatformsParam(raw: unknown): PlatformId[] {
   if (Array.isArray(raw)) {
     return normalizePlatforms(raw.map(String));
@@ -30,7 +49,17 @@ function parsePlatformsParam(raw: unknown): PlatformId[] {
   if (typeof raw === 'string' && raw.trim().length > 0) {
     const trimmed = raw.trim();
     if (trimmed.startsWith('[')) {
-      const parsed = JSON.parse(trimmed) as unknown[];
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(trimmed);
+      } catch {
+        throw new Error(
+          `Invalid JSON array for targetPlatforms: "${trimmed}". Provide comma-separated IDs (e.g. PS5,SWITCH,IOS) or a valid JSON string array.`
+        );
+      }
+      if (!Array.isArray(parsed)) {
+        throw new Error('targetPlatforms JSON value must be an array of platform IDs.');
+      }
       return normalizePlatforms(parsed.map(String));
     }
     return normalizePlatforms(
@@ -43,15 +72,67 @@ function parsePlatformsParam(raw: unknown): PlatformId[] {
   return [...ALL_PLATFORMS];
 }
 
+function validateLocaleEntryArray(parsed: unknown): LocaleEntryInput[] {
+  if (!Array.isArray(parsed)) {
+    throw new Error(
+      'localeEntriesJson must be a JSON array of { key, maxChars?, translations: { en, ko, ja, de } } objects.'
+    );
+  }
+  return parsed.map((item, idx) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      throw new Error(`localeEntriesJson[${idx}] must be an object with "key" and "translations".`);
+    }
+    const obj = item as Record<string, unknown>;
+    if (typeof obj.key !== 'string' || obj.key.trim().length === 0) {
+      throw new Error(`localeEntriesJson[${idx}].key must be a non-empty string.`);
+    }
+    if (
+      !obj.translations ||
+      typeof obj.translations !== 'object' ||
+      Array.isArray(obj.translations)
+    ) {
+      throw new Error(
+        `localeEntriesJson[${idx}].translations must be a key-value object mapping locale codes to strings.`
+      );
+    }
+    const translations: Record<string, string> = {};
+    for (const [loc, val] of Object.entries(obj.translations as Record<string, unknown>)) {
+      if (typeof val !== 'string') {
+        throw new Error(
+          `localeEntriesJson[${idx}].translations["${loc}"] must be a string (got ${typeof val}).`
+        );
+      }
+      translations[loc] = val;
+    }
+    let maxChars: number | undefined;
+    if (obj.maxChars !== undefined) {
+      if (typeof obj.maxChars !== 'number' || !Number.isFinite(obj.maxChars) || obj.maxChars <= 0) {
+        throw new Error(`localeEntriesJson[${idx}].maxChars must be a positive finite number.`);
+      }
+      maxChars = obj.maxChars;
+    }
+    return {
+      key: obj.key.trim(),
+      maxChars,
+      translations
+    };
+  });
+}
+
 function parseLocaleEntriesParam(raw: unknown): LocaleEntryInput[] {
   if (Array.isArray(raw)) {
-    return raw as LocaleEntryInput[];
+    return validateLocaleEntryArray(raw);
   }
   if (typeof raw === 'string' && raw.trim().length > 0) {
-    const parsed = JSON.parse(raw) as unknown;
-    if (Array.isArray(parsed)) {
-      return parsed as LocaleEntryInput[];
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      throw new Error(
+        'localeEntriesJson contains invalid JSON. Provide a valid JSON array of { key, maxChars?, translations } objects.'
+      );
     }
+    return validateLocaleEntryArray(parsed);
   }
   throw new Error(
     'localeEntriesJson must be a JSON array of { key, maxChars?, translations: { en, ko, ja, de } } objects.'
@@ -88,11 +169,23 @@ export async function auditMilestoneBudgetsAction(payload: {
     ? parsePlatformsParam(payload.targetPlatforms)
     : state.targetPlatforms;
 
+  const scopedBaseline =
+    state.baseline.fixVersion === fixVersion
+      ? state.baseline
+      : {
+          projectKey,
+          fixVersion,
+          baseVramMb: 0,
+          baseRamMb: 0,
+          basePackageSizeMb: 0,
+          baseShaderVariants: 0
+        };
+
   const result = auditMilestoneBudgets({
     projectKey,
     fixVersion,
     targetPlatforms,
-    baseline: { ...state.baseline, fixVersion },
+    baseline: scopedBaseline,
     tickets: state.tickets
   });
 
@@ -100,9 +193,11 @@ export async function auditMilestoneBudgetsAction(payload: {
     ...result,
     jiraSync: syncMeta,
     note:
-      state.tickets.length === 0
-        ? 'No budget entries found in Jira or Forge KVS yet. Invoke seed-demo-milestone or add budget labels (e.g. vram:+160mb, ota:+92mb) to Jira issues.'
-        : undefined
+      result.evaluatedTicketCount === 0
+        ? `No budget entries found for Fix Version "${fixVersion}" in Jira or Forge KVS yet. Invoke seed-demo-milestone or add budget labels (e.g. vram:+160mb, ota:+92mb) to Jira issues.`
+        : state.baseline.fixVersion !== fixVersion
+          ? `Baseline for "${fixVersion}" was not configured in Forge KVS; evaluated ticket deltas from 0 baseline to avoid cross-milestone leakage from "${state.baseline.fixVersion}".`
+          : undefined
   };
 }
 
@@ -181,14 +276,17 @@ export async function logCertWaiverAction(
     ruleId: string;
     rationale: string;
     expiresAt?: string;
+    context?: ForgeActionContext;
   },
   context?: ForgeActionContext
 ) {
   const projectKey = payload.projectKey?.trim().toUpperCase() || 'GAME';
   // Security invariant: derive approver identity strictly from authenticated Forge invocation context
-  // (never trust caller-supplied approverAccountId payloads to prevent audit-ledger spoofing).
-  const approverAccountId =
-    context?.accountId?.trim() || context?.principal?.accountId?.trim() || '';
+  // (checking both handler `context` and Rovo `payload.context`; never trust user-supplied approverAccountId).
+  const approverAccountId = extractCallerAccountId(
+    payload as unknown as Record<string, unknown>,
+    context
+  );
   if (!approverAccountId) {
     throw new Error(
       'Authenticated Atlassian accountId in Forge invocation context is required to sign a certification waiver.'
@@ -212,9 +310,14 @@ export async function logCertWaiverAction(
   };
 }
 
-export async function seedDemoMilestoneAction(payload: { projectKey?: string }) {
+export async function seedDemoMilestoneAction(payload: {
+  projectKey?: string;
+  confirmOverwrite?: boolean;
+}) {
   const projectKey = payload.projectKey?.trim().toUpperCase() || 'GAME';
-  const state = await seedDemoProjectState(projectKey);
+  const state = await seedDemoProjectState(projectKey, {
+    confirmOverwrite: Boolean(payload.confirmOverwrite)
+  });
   const budgets = auditMilestoneBudgets({
     projectKey: state.projectKey,
     fixVersion: state.fixVersion,

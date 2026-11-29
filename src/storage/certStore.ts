@@ -62,7 +62,30 @@ export async function saveProjectState(state: CertGateProjectState): Promise<Cer
   return updated;
 }
 
-export async function seedDemoProjectState(projectKey: string): Promise<CertGateProjectState> {
+export function hasProtectedProjectData(state: CertGateProjectState): boolean {
+  if (state.waivers.length > 0) {
+    return true;
+  }
+  if (!state.seededDemo) {
+    return (
+      state.tickets.length > 0 ||
+      state.evidence.length > 0 ||
+      Object.keys(state.localeSamplesByIssue).length > 0
+    );
+  }
+  return false;
+}
+
+export async function seedDemoProjectState(
+  projectKey: string,
+  options?: { confirmOverwrite?: boolean }
+): Promise<CertGateProjectState> {
+  const existing = await getProjectState(projectKey);
+  if (hasProtectedProjectData(existing) && !options?.confirmOverwrite) {
+    throw new Error(
+      `Refusing to overwrite existing CertGate state (${existing.tickets.length} ticket(s), ${existing.waivers.length} immutable SHA-256 waiver(s)) for ${existing.projectKey}. Pass confirmOverwrite=true explicitly to reset to the Patch 1.4.0 demo seed.`
+    );
+  }
   const seeded = buildPatch14DemoSeed(projectKey, new Date().toISOString());
   return saveProjectState(seeded);
 }
@@ -75,7 +98,14 @@ export async function upsertTicketBudget(
   const existingIdx = state.tickets.findIndex((t) => t.issueKey === entry.issueKey);
   const nextTickets = [...state.tickets];
   if (existingIdx >= 0) {
-    nextTickets[existingIdx] = entry;
+    const existing = nextTickets[existingIdx]!;
+    nextTickets[existingIdx] = {
+      ...existing,
+      ...entry,
+      targetPlatforms: entry.targetPlatforms ?? existing.targetPlatforms,
+      certRuleEvidence: entry.certRuleEvidence ?? existing.certRuleEvidence,
+      confluenceSignoffUrls: entry.confluenceSignoffUrls ?? existing.confluenceSignoffUrls
+    };
   } else {
     nextTickets.push(entry);
   }
