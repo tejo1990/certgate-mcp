@@ -86,4 +86,27 @@ describe('validateLocalizationSafety', () => {
       )
     ).toBe(true);
   });
+
+  it('does not falsely treat ordinary English percentages (+20% damage, 100% critical, 50% off) as printf placeholders', () => {
+    expect(extractPlaceholders('+20% damage, 100% critical, 50% off, 25% faster')).toEqual([]);
+
+    const result = validateLocalizationSafety({
+      issueKey: 'GAME-207',
+      requiredLocales: ['en', 'ko', 'ja', 'de'],
+      entries: [
+        {
+          key: 'buff.berserk_desc',
+          maxChars: 48,
+          translations: {
+            en: 'Grants +20% damage and 50% faster reload',
+            ko: '피해량 +20% 및 재장전 속도 50% 증가',
+            ja: 'ダメージ+20%、リロード速度50%上昇',
+            de: 'Gewährt +20% Schaden und 50% schnelleres Nachladen'
+          }
+        }
+      ]
+    });
+
+    expect(result.violations.filter((v) => v.code === 'PLACEHOLDER_MISMATCH')).toEqual([]);
+  });
 });

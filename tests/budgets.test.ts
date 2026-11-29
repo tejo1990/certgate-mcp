@@ -49,6 +49,10 @@ describe('auditMilestoneBudgets', () => {
     expect(ps5.verdict).toBe('CERT_PASS');
     const xbox = result.platforms.find((p) => p.platform === 'XBOX_SERIES')!;
     expect(xbox.verdict).toBe('CERT_PASS');
+
+    // Pure optimization ticket GAME-105 (-120 MB VRAM, -20 MB OTA) must NOT appear in Top Offenders
+    expect(result.topOffenderSummary.some((o) => o.issueKey === 'GAME-105')).toBe(false);
+    expect(result.topOffenderSummary[0]?.issueKey).toBe('GAME-102');
   });
 
   it('catches Unified Memory (VRAM + RAM) overflow across PS5, Xbox Series S, Switch, and Steam Deck even when individual pools pass', () => {

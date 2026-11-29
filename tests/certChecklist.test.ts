@@ -7,7 +7,7 @@ import {
 } from '../src/engine';
 
 describe('evaluatePlatformCertChecklist', () => {
-  it('identifies blocking rules across PS5 TRC, Nintendo Lotcheck, iOS, and Steam Deck on demo seed', () => {
+  it('identifies blocking rules across PS5, Nintendo Switch, iOS, and Steam Deck on demo seed', () => {
     const seed = buildPatch14DemoSeed('GAME');
     const result = evaluatePlatformCertChecklist({
       projectKey: seed.projectKey,
@@ -19,29 +19,36 @@ describe('evaluatePlatformCertChecklist', () => {
     });
 
     expect(result.overallVerdict).toBe('CERT_REJECT_RISK');
+    expect(result.waiverChainValid).toBe(true);
     expect(result.auditDigest).toMatch(/^[a-f0-9]{64}$/);
 
     const blockingIds = result.blockingRules.map((b) => `${b.ruleId}:${b.state}`);
-    expect(blockingIds).toContain('TRC-R4070:BLOCKED_FAILED');
-    expect(blockingIds).toContain('LOT-002:BLOCKED_MISSING');
+    expect(blockingIds).toContain('PS5-SAVE-01:BLOCKED_FAILED');
+    expect(blockingIds).toContain('NSW-SAVE-02:BLOCKED_MISSING');
     expect(blockingIds).toContain('IOS-OTA-200:BLOCKED_FAILED');
     expect(blockingIds).toContain('SDV-001:BLOCKED_IN_PROGRESS');
 
     const xbox = result.platforms.find((p) => p.platform === 'XBOX_SERIES')!;
     expect(xbox.verdict).toBe('CERT_PASS');
     expect(xbox.readinessRatio).toBe(1);
+    expect(xbox.evaluations.map((e) => e.ruleId)).toEqual([
+      'XR-045',
+      'XR-046',
+      'XR-055',
+      'XR-074'
+    ]);
   });
 
-  it('requires Confluence sign-off URL for mandatory signoff rules unless waived', () => {
+  it('requires Confluence wiki sign-off URL for mandatory signoff rules unless waived', () => {
     const result = evaluatePlatformCertChecklist({
       projectKey: 'GAME',
       fixVersion: '1.4.0',
       platforms: ['PS5'],
       evidence: [
-        { ruleId: 'TRC-R4070', status: 'VERIFIED', jiraIssueKeys: ['GAME-10'] }, // missing Confluence URL
-        { ruleId: 'TRC-R4055', status: 'VERIFIED', jiraIssueKeys: ['GAME-11'] },
-        { ruleId: 'TRC-R4023', status: 'VERIFIED', jiraIssueKeys: ['GAME-12'] },
-        { ruleId: 'TRC-R4098', status: 'VERIFIED', jiraIssueKeys: ['GAME-13'] }
+        { ruleId: 'PS5-SAVE-01', status: 'VERIFIED', jiraIssueKeys: ['GAME-10'] }, // missing Confluence wiki URL
+        { ruleId: 'PS5-CTRL-02', status: 'VERIFIED', jiraIssueKeys: ['GAME-11'] },
+        { ruleId: 'PS5-SUSP-03', status: 'VERIFIED', jiraIssueKeys: ['GAME-12'] },
+        { ruleId: 'PS5-NET-04', status: 'VERIFIED', jiraIssueKeys: ['GAME-13'] }
       ],
       evaluatedAt: '2026-12-05T00:00:00Z'
     });
@@ -51,7 +58,7 @@ describe('evaluatePlatformCertChecklist', () => {
     expect(result.blockingRules[0]?.state).toBe('BLOCKED_MISSING_SIGNOFF');
   });
 
-  it('accepts active non-expired waiver and rejects expired waiver', () => {
+  it('accepts active non-expired waiver, rejects expired waiver, and fails closed on tampered waiver chain', () => {
     const activeWaiver = createCertWaiverRecord({
       projectKey: 'GAME',
       fixVersion: '1.4.0',
@@ -62,13 +69,13 @@ describe('evaluatePlatformCertChecklist', () => {
       expiresAt: '2026-12-20T00:00:00Z'
     });
 
-    const steamEvidence = CERT_RULE_MATRIX.filter((r) => r.platform === 'STEAM_DECK' && r.ruleId !== 'SDV-001').map(
-      (r) => ({
-        ruleId: r.ruleId,
-        status: 'VERIFIED' as const,
-        jiraIssueKeys: ['GAME-50']
-      })
-    );
+    const steamEvidence = CERT_RULE_MATRIX.filter(
+      (r) => r.platform === 'STEAM_DECK' && r.ruleId !== 'SDV-001'
+    ).map((r) => ({
+      ruleId: r.ruleId,
+      status: 'VERIFIED' as const,
+      jiraIssueKeys: ['GAME-50']
+    }));
 
     const beforeExpiry = evaluatePlatformCertChecklist({
       projectKey: 'GAME',
@@ -79,6 +86,7 @@ describe('evaluatePlatformCertChecklist', () => {
       evaluatedAt: '2026-12-10T00:00:00Z'
     });
     expect(beforeExpiry.overallVerdict).toBe('CERT_PASS');
+    expect(beforeExpiry.waiverChainValid).toBe(true);
     expect(beforeExpiry.platforms[0]?.waivedRules).toBe(1);
 
     const afterExpiry = evaluatePlatformCertChecklist({
@@ -91,5 +99,20 @@ describe('evaluatePlatformCertChecklist', () => {
     });
     expect(afterExpiry.overallVerdict).toBe('CERT_REJECT_RISK');
     expect(afterExpiry.blockingRules[0]?.ruleId).toBe('SDV-001');
+
+    // Fail-closed: tampering approverAccountId invalidates the chain and blocks CERT_PASS
+    const tamperedWaiver = { ...activeWaiver, approverAccountId: 'acc-forged' };
+    const tamperedResult = evaluatePlatformCertChecklist({
+      projectKey: 'GAME',
+      fixVersion: '1.4.0',
+      platforms: ['STEAM_DECK'],
+      evidence: [...steamEvidence, { ruleId: 'SDV-001', status: 'IN_PROGRESS', jiraIssueKeys: ['GAME-51'] }],
+      waivers: [tamperedWaiver],
+      evaluatedAt: '2026-12-10T00:00:00Z'
+    });
+    expect(tamperedResult.waiverChainValid).toBe(false);
+    expect(tamperedResult.overallVerdict).toBe('CERT_REJECT_RISK');
+    expect(tamperedResult.platforms[0]?.waivedRules).toBe(0);
+    expect(tamperedResult.blockingRules[0]?.ruleId).toBe('SDV-001');
   });
 });

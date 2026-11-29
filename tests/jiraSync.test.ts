@@ -7,13 +7,17 @@ import {
   type JiraRawIssue
 } from '../src/engine';
 
-const requestJiraMock = vi.fn();
+const requestJiraAsUserMock = vi.fn();
+const requestJiraAsAppMock = vi.fn();
 const memoryKvs = new Map<string, unknown>();
 
 vi.mock('@forge/api', () => ({
   default: {
+    asUser: () => ({
+      requestJira: requestJiraAsUserMock
+    }),
     asApp: () => ({
-      requestJira: requestJiraMock
+      requestJira: requestJiraAsAppMock
     })
   },
   route: (strings: TemplateStringsArray, ...values: unknown[]) =>
@@ -60,7 +64,7 @@ describe('Jira ADF/label parsing and deterministic KVS merge', () => {
               marks: [
                 {
                   type: 'link',
-                  attrs: { href: 'https://studio.atlassian.net/wiki/spaces/QA/pages/42/TRC' }
+                  attrs: { href: 'https://studio.atlassian.net/wiki/spaces/QA/pages/42/PS5' }
                 }
               ]
             }
@@ -71,20 +75,20 @@ describe('Jira ADF/label parsing and deterministic KVS merge', () => {
 
     const extracted = extractAdfContent(adfDoc);
     expect(extracted.text).toContain('VRAM: +320 MB');
-    expect(extracted.urls).toContain('https://studio.atlassian.net/wiki/spaces/QA/pages/42/TRC');
+    expect(extracted.urls).toContain('https://studio.atlassian.net/wiki/spaces/QA/pages/42/PS5');
   });
 
   it('parses budget labels over description values, platform scope, and cert rule statuses', () => {
     const raw: JiraRawIssue = {
       key: 'GAME-501',
       fields: {
-        summary: 'Switch shadow atlas compression and Lotcheck atomic save',
+        summary: 'Switch shadow atlas compression and atomic save',
         labels: [
           'vram:-200mb',
           'ota:+45mb',
           'platform:switch',
-          'LOT-002',
-          'TRC-R4070:FAILED'
+          'NSW-SAVE-02',
+          'PS5-SAVE-01:FAILED'
         ],
         status: {
           name: '완료',
@@ -99,7 +103,7 @@ describe('Jira ADF/label parsing and deterministic KVS merge', () => {
               content: [
                 {
                   type: 'text',
-                  text: 'VRAM: +999 MB | RAM: +64 MB | Shaders: +800 | Signoff: https://studio.atlassian.net/wiki/spaces/CERT/pages/77/LOT-002'
+                  text: 'VRAM: +999 MB | RAM: +64 MB | Shaders: +800 | Signoff: https://studio.atlassian.net/wiki/spaces/CERT/pages/77/NSW-SAVE-02'
                 }
               ]
             }
@@ -118,24 +122,25 @@ describe('Jira ADF/label parsing and deterministic KVS merge', () => {
     expect(parsed.ticket.shaderVariantDelta).toBe(800);
     expect(parsed.ticket.targetPlatforms).toEqual(['SWITCH']);
 
-    const lot = parsed.ruleEvidence.find((r) => r.ruleId === 'LOT-002')!;
-    expect(lot.status).toBe('VERIFIED');
-    expect(lot.confluenceSignoffUrl).toBe(
-      'https://studio.atlassian.net/wiki/spaces/CERT/pages/77/LOT-002'
+    const nsw = parsed.ruleEvidence.find((r) => r.ruleId === 'NSW-SAVE-02')!;
+    expect(nsw.status).toBe('VERIFIED');
+    expect(nsw.confluenceSignoffUrl).toBe(
+      'https://studio.atlassian.net/wiki/spaces/CERT/pages/77/NSW-SAVE-02'
     );
 
-    const trc = parsed.ruleEvidence.find((r) => r.ruleId === 'TRC-R4070')!;
-    expect(trc.status).toBe('FAILED');
+    const ps5 = parsed.ruleEvidence.find((r) => r.ruleId === 'PS5-SAVE-01')!;
+    expect(ps5.status).toBe('FAILED');
   });
 
-  it('merges live Jira evidence deterministically: upgrades MISSING, preserves manual KVS deltas when untagged, enforces fail-closed precedence', () => {
+  it('merges live Jira evidence per-metric without clobbering manual KVS deltas and filters cross-version issues', () => {
     const kvsState = buildPatch14DemoSeed('GAME');
     const liveIssues: JiraRawIssue[] = [
       {
+        // Only tagged with ota:+100mb — must preserve existing KVS vram (160), ram (110), shaders (120)!
         key: 'GAME-101',
         fields: {
           summary: 'Updated 4K Boss Cinematics title from Jira',
-          labels: [],
+          labels: ['ota:+100mb'],
           status: { name: 'In Progress', statusCategory: { key: 'indeterminate' } },
           fixVersions: [{ name: 'Patch 1.4.0' }]
         }
@@ -143,20 +148,29 @@ describe('Jira ADF/label parsing and deterministic KVS merge', () => {
       {
         key: 'GAME-550',
         fields: {
-          summary: 'Verified Nintendo Atomic Save Commit',
-          labels: ['LOT-002', 'ota:+15mb'],
+          summary: 'Verified Switch Atomic Save Commit',
+          labels: ['NSW-SAVE-02', 'ota:+15mb'],
           status: { name: 'Done', statusCategory: { key: 'done' } },
-          description: 'Signed at https://studio.atlassian.net/wiki/spaces/CERT/pages/99/LOT-002',
+          description: 'Signed at https://studio.atlassian.net/wiki/spaces/CERT/pages/99/NSW-SAVE-02',
           fixVersions: [{ name: 'Patch 1.4.0' }]
         }
       },
       {
         key: 'GAME-551',
         fields: {
-          summary: 'Regression on XR-045 soak test',
+          summary: 'Regression on XR-045 privilege check',
           labels: ['XR-045:FAILED'],
           status: { name: 'In Progress', statusCategory: { key: 'indeterminate' } },
           fixVersions: [{ name: 'Patch 1.4.0' }]
+        }
+      },
+      {
+        // Belongs to a DIFFERENT Fix Version (Patch 1.0.0) -> must be ignored in project-fallback mode
+        key: 'GAME-999',
+        fields: {
+          summary: 'Old Patch 1.0 asset drop',
+          labels: ['vram:+9999mb', 'ota:+500mb'],
+          fixVersions: [{ name: 'Patch 1.0.0' }]
         }
       }
     ];
@@ -165,27 +179,35 @@ describe('Jira ADF/label parsing and deterministic KVS merge', () => {
       kvsState,
       liveIssues,
       fixVersion: 'Patch 1.4.0',
-      mode: 'LIVE_FIX_VERSION'
+      mode: 'LIVE_PROJECT_FALLBACK',
+      filterUntaggedLiveIssues: true
     });
     const mergedReverse = mergeJiraIssuesIntoState({
       kvsState,
       liveIssues: [...liveIssues].reverse(),
       fixVersion: 'Patch 1.4.0',
-      mode: 'LIVE_FIX_VERSION'
+      mode: 'LIVE_PROJECT_FALLBACK',
+      filterUntaggedLiveIssues: true
     });
 
     expect(mergedForward.state).toEqual(mergedReverse.state);
 
-    // GAME-101 had no Jira budget tags -> manual KVS delta (92 MB) preserved while summary refreshed
+    // Per-metric merge: GAME-101 OTA updated to 100 while manual KVS VRAM/RAM/Shaders preserved!
     const t101 = mergedForward.state.tickets.find((t) => t.issueKey === 'GAME-101')!;
     expect(t101.summary).toBe('Updated 4K Boss Cinematics title from Jira');
-    expect(t101.packageSizeDeltaMb).toBe(92);
+    expect(t101.packageSizeDeltaMb).toBe(100);
+    expect(t101.vramDeltaMb).toBe(160);
+    expect(t101.ramDeltaMb).toBe(110);
+    expect(t101.shaderVariantDelta).toBe(120);
 
-    // LOT-002 was MISSING ([]) in KVS -> upgraded to VERIFIED with Confluence URL from live Jira
-    const lot002 = mergedForward.state.evidence.find((e) => e.ruleId === 'LOT-002')!;
-    expect(lot002.status).toBe('VERIFIED');
-    expect(lot002.jiraIssueKeys).toEqual(['GAME-550']);
-    expect(lot002.confluenceSignoffUrl).toContain('/pages/99/LOT-002');
+    // Cross-version GAME-999 (Patch 1.0.0) excluded completely
+    expect(mergedForward.state.tickets.some((t) => t.issueKey === 'GAME-999')).toBe(false);
+
+    // NSW-SAVE-02 was MISSING ([]) in KVS -> upgraded to VERIFIED with Confluence URL from live Jira
+    const nsw02 = mergedForward.state.evidence.find((e) => e.ruleId === 'NSW-SAVE-02')!;
+    expect(nsw02.status).toBe('VERIFIED');
+    expect(nsw02.jiraIssueKeys).toEqual(['GAME-550']);
+    expect(nsw02.confluenceSignoffUrl).toContain('/pages/99/NSW-SAVE-02');
 
     // XR-045 was VERIFIED in KVS, FAILED in live Jira -> fail-closed FAILED wins
     const xr045 = mergedForward.state.evidence.find((e) => e.ruleId === 'XR-045')!;
@@ -194,14 +216,15 @@ describe('Jira ADF/label parsing and deterministic KVS merge', () => {
   });
 });
 
-describe('syncProjectStateWithJira (@forge/api requestJira mocked)', () => {
+describe('syncProjectStateWithJira (@forge/api asUser-first mocked)', () => {
   beforeEach(() => {
-    requestJiraMock.mockReset();
+    requestJiraAsUserMock.mockReset();
+    requestJiraAsAppMock.mockReset();
     memoryKvs.clear();
   });
 
-  it('paginates POST /rest/api/3/search/jql via nextPageToken and flows into budget & cert actions', async () => {
-    requestJiraMock
+  it('uses api.asUser() first, paginates POST /rest/api/3/search/jql via nextPageToken, and flows into actions', async () => {
+    requestJiraAsUserMock
       .mockResolvedValueOnce(
         makeJsonResponse({
           issues: [
@@ -242,20 +265,21 @@ describe('syncProjectStateWithJira (@forge/api requestJira mocked)', () => {
       targetPlatforms: 'IOS'
     });
 
-    expect(requestJiraMock).toHaveBeenCalledTimes(2);
-    expect(requestJiraMock.mock.calls[0]?.[0]).toBe('/rest/api/3/search/jql');
-    const secondPayload = JSON.parse(String(requestJiraMock.mock.calls[1]?.[1]?.body));
+    expect(requestJiraAsUserMock).toHaveBeenCalledTimes(2);
+    expect(requestJiraAsAppMock).not.toHaveBeenCalled();
+    expect(requestJiraAsUserMock.mock.calls[0]?.[0]).toBe('/rest/api/3/search/jql');
+    const secondPayload = JSON.parse(String(requestJiraAsUserMock.mock.calls[1]?.[1]?.body));
     expect(secondPayload.nextPageToken).toBe('page-2-tok');
 
     expect(budgetRes.jiraSync.mode).toBe('LIVE_FIX_VERSION');
+    expect(budgetRes.jiraSync.authContext).toBe('asUser');
     expect(budgetRes.jiraSync.liveIssueCount).toBe(2);
     // Empty KVS baseline 120 MB + 95 MB live Jira = 215 MB > 200 MB iOS OTA cap!
     expect(budgetRes.overallVerdict).toBe('CERT_REJECT_RISK');
     const iosOta = budgetRes.platforms[0]!.metrics.find((m) => m.metric === 'packageSizeMb')!;
     expect(iosOta.projectedTotal).toBe(215);
 
-    // Re-mock for cert checklist call
-    requestJiraMock.mockResolvedValueOnce(
+    requestJiraAsUserMock.mockResolvedValueOnce(
       makeJsonResponse({
         issues: [
           {
@@ -281,8 +305,28 @@ describe('syncProjectStateWithJira (@forge/api requestJira mocked)', () => {
     expect(certRes.overallVerdict).toBe('CERT_PASS');
   });
 
-  it('falls back to project-level tagged issue scan when Fix Version does not exist yet (HTTP 400)', async () => {
-    requestJiraMock
+  it('never escalates to api.asApp() on HTTP 403 permission denial from api.asUser()', async () => {
+    requestJiraAsUserMock.mockResolvedValueOnce(
+      makeJsonResponse({ errorMessages: ['Forbidden'] }, 403)
+    );
+
+    const kvsState = buildPatch14DemoSeed('GAME');
+    const { syncMeta } = await syncProjectStateWithJira({
+      projectKey: 'SECRET',
+      fixVersion: 'Patch 1.4.0',
+      kvsState
+    });
+
+    expect(requestJiraAsUserMock).toHaveBeenCalledTimes(1);
+    expect(requestJiraAsAppMock).not.toHaveBeenCalled();
+    expect(syncMeta.mode).toBe('KVS_FALLBACK');
+    expect(syncMeta.authContext).toBe('asUser');
+    expect(syncMeta.warning).toContain('HTTP 403');
+  });
+
+  it('falls back to api.asApp() only when no user context exists, and scans tagged project issues on HTTP 400', async () => {
+    requestJiraAsUserMock.mockRejectedValue(new Error('No user context available for asUser'));
+    requestJiraAsAppMock
       .mockResolvedValueOnce(
         makeJsonResponse({ errorMessages: ['fixVersion does not exist'] }, 400)
       )
@@ -296,8 +340,8 @@ describe('syncProjectStateWithJira (@forge/api requestJira mocked)', () => {
             {
               key: 'GAME-2',
               fields: {
-                summary: 'Shader overhaul',
-                labels: ['vram:+950mb', 'TRC-R4055'],
+                summary: 'Controller reconnect QA',
+                labels: ['vram:+950mb', 'PS5-CTRL-02'],
                 status: { name: 'Done', statusCategory: { key: 'done' } }
               }
             }
@@ -314,13 +358,14 @@ describe('syncProjectStateWithJira (@forge/api requestJira mocked)', () => {
     });
 
     expect(syncMeta.mode).toBe('LIVE_PROJECT_FALLBACK');
+    expect(syncMeta.authContext).toBe('asApp_fallback');
     expect(syncMeta.liveIssueCount).toBe(1); // Only tagged GAME-2 included, untagged GAME-1 skipped
     expect(state.tickets.some((t) => t.issueKey === 'GAME-2')).toBe(true);
     expect(state.tickets.some((t) => t.issueKey === 'GAME-1')).toBe(false);
   });
 
   it('falls back gracefully to Forge KVS without throwing when Jira API errors', async () => {
-    requestJiraMock.mockRejectedValueOnce(new Error('Network timeout'));
+    requestJiraAsUserMock.mockRejectedValueOnce(new Error('Network timeout'));
 
     const kvsState = buildPatch14DemoSeed('GAME');
     const { state, syncMeta } = await syncProjectStateWithJira({
@@ -330,6 +375,7 @@ describe('syncProjectStateWithJira (@forge/api requestJira mocked)', () => {
     });
 
     expect(syncMeta.mode).toBe('KVS_FALLBACK');
+    expect(syncMeta.authContext).toBe('none');
     expect(syncMeta.liveIssueCount).toBe(0);
     expect(syncMeta.warning).toContain('Network timeout');
     expect(state.tickets).toHaveLength(5);

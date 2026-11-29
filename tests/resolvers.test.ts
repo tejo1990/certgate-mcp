@@ -25,20 +25,22 @@ vi.mock('@forge/resolver', () => ({
   }
 }));
 
-vi.mock('@forge/api', () => ({
-  default: {
-    asApp: () => ({
-      requestJira: vi.fn(async () => ({
-        ok: true,
-        status: 200,
-        json: async () => ({ issues: [], isLast: true }),
-        text: async () => ''
-      }))
-    })
-  },
-  route: (strings: TemplateStringsArray, ...values: unknown[]) =>
-    strings.reduce((acc, s, i) => acc + s + (values[i] ?? ''), '')
-}));
+vi.mock('@forge/api', () => {
+  const emptyJira = vi.fn(async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ issues: [], isLast: true }),
+    text: async () => ''
+  }));
+  return {
+    default: {
+      asUser: () => ({ requestJira: emptyJira }),
+      asApp: () => ({ requestJira: emptyJira })
+    },
+    route: (strings: TemplateStringsArray, ...values: unknown[]) =>
+      strings.reduce((acc, s, i) => acc + s + (values[i] ?? ''), '')
+  };
+});
 
 vi.mock('@forge/kvs', () => ({
   kvs: {

@@ -23,9 +23,9 @@ describe('cert waivers SHA-256 hash chain', () => {
       {
         projectKey: 'GAME',
         fixVersion: 'Patch 1.4.0',
-        ruleId: 'LOT-002',
+        ruleId: 'NSW-SAVE-02',
         approverAccountId: 'acc-lead-2',
-        rationale: 'Nintendo Lotcheck atomic commit sign-off pending legal doc upload.',
+        rationale: 'Switch atomic save commit sign-off pending legal doc upload.',
         createdAt: '2026-12-01T11:00:00Z'
       },
       w1.recordHash
@@ -44,7 +44,7 @@ describe('cert waivers SHA-256 hash chain', () => {
     const w1 = createCertWaiverRecord({
       projectKey: 'GAME',
       fixVersion: 'Patch 1.4.0',
-      ruleId: 'TRC-R4070',
+      ruleId: 'PS5-SAVE-01',
       approverAccountId: 'acc-lead-1',
       rationale: 'Emergency hotfix exemption signed by Executive Producer.',
       createdAt: '2026-12-01T10:00:00Z'

@@ -2,16 +2,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const memoryKvs = new Map<string, unknown>();
 
+const mockEmptyJira = vi.fn(async () => ({
+  ok: true,
+  status: 200,
+  json: async () => ({ issues: [], isLast: true }),
+  text: async () => ''
+}));
+
 vi.mock('@forge/api', () => ({
   default: {
-    asApp: () => ({
-      requestJira: vi.fn(async () => ({
-        ok: true,
-        status: 200,
-        json: async () => ({ issues: [], isLast: true }),
-        text: async () => ''
-      }))
-    })
+    asUser: () => ({ requestJira: mockEmptyJira }),
+    asApp: () => ({ requestJira: mockEmptyJira })
   },
   route: (strings: TemplateStringsArray, ...values: unknown[]) =>
     strings.reduce((acc, s, i) => acc + s + (values[i] ?? ''), '')
@@ -59,17 +60,20 @@ describe('Forge Rovo/MCP action handlers (with mocked Forge KVS)', () => {
     expect(locale.overallVerdict).toBe('CERT_REJECT_RISK');
     expect(locale.criticalCount).toBeGreaterThanOrEqual(3);
 
+    // Empty expiresAt ("") normalizes cleanly to undefined and approver comes strictly from context
     const waiverRes = await logCertWaiverAction(
       {
         projectKey: 'GAME',
         fixVersion: 'Patch 1.4.0',
         ruleId: 'SDV-001',
-        rationale: 'Executive Producer approved Steam Deck glyph hotfix window.'
+        rationale: 'Executive Producer approved Steam Deck glyph hotfix window.',
+        expiresAt: ''
       },
       { accountId: 'acc-ep-007' }
     );
     expect(waiverRes.status).toBe('WAIVER_RECORDED');
     expect(waiverRes.waiver.approverAccountId).toBe('acc-ep-007');
+    expect(waiverRes.waiver.expiresAt).toBeUndefined();
     expect(waiverRes.chainIntegrity.valid).toBe(true);
 
     const certAfterWaiver = await evaluatePlatformCertChecklistAction({
@@ -79,5 +83,16 @@ describe('Forge Rovo/MCP action handlers (with mocked Forge KVS)', () => {
     });
     expect(certAfterWaiver.overallVerdict).toBe('CERT_PASS');
     expect(certAfterWaiver.waiverChainIntegrity.valid).toBe(true);
+  });
+
+  it('rejects waiver signing when authenticated Forge context.accountId is absent (anti-spoofing)', async () => {
+    await expect(
+      logCertWaiverAction({
+        projectKey: 'GAME',
+        fixVersion: 'Patch 1.4.0',
+        ruleId: 'SDV-001',
+        rationale: 'Attempting to sign without authenticated invocation context.'
+      })
+    ).rejects.toThrow(/Authenticated Atlassian accountId/);
   });
 });
