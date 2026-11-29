@@ -1,6 +1,7 @@
 import Resolver from '@forge/resolver';
 import {
   auditMilestoneBudgets,
+  buildPlatformSummaryCards,
   evaluatePlatformCertChecklist,
   validateLocalizationSafety,
   verifyWaiverChain,
@@ -16,6 +17,51 @@ import {
 import { syncProjectStateWithJira } from '../jira/liveSync';
 
 const resolver = new Resolver();
+
+async function buildDashboardPayload(projectKey: string) {
+  const kvsState = await getProjectState(projectKey);
+  const { state, syncMeta } = await syncProjectStateWithJira({
+    projectKey: kvsState.projectKey,
+    fixVersion: kvsState.fixVersion,
+    kvsState
+  });
+
+  const budgetAudit = auditMilestoneBudgets({
+    projectKey: state.projectKey,
+    fixVersion: state.fixVersion,
+    targetPlatforms: state.targetPlatforms,
+    baseline: state.baseline,
+    tickets: state.tickets
+  });
+
+  const certAudit = evaluatePlatformCertChecklist({
+    projectKey: state.projectKey,
+    fixVersion: state.fixVersion,
+    platforms: state.targetPlatforms,
+    evidence: state.evidence,
+    waivers: state.waivers
+  });
+
+  const platformSummaryCards = buildPlatformSummaryCards(budgetAudit, certAudit);
+
+  const localeSummaries = Object.entries(state.localeSamplesByIssue).map(
+    ([issueKey, entries]) =>
+      validateLocalizationSafety({
+        issueKey,
+        entries
+      })
+  );
+
+  return {
+    state,
+    jiraSync: syncMeta,
+    platformSummaryCards,
+    budgetAudit,
+    certAudit,
+    localeSummaries,
+    waiverChain: verifyWaiverChain(state.waivers)
+  };
+}
 
 function extractProjectKey(context: Record<string, unknown>, payloadProjectKey?: string): string {
   if (payloadProjectKey && payloadProjectKey.trim().length > 0) {
@@ -50,45 +96,7 @@ resolver.define('getProjectDashboard', async ({ payload, context }) => {
     context as Record<string, unknown>,
     (payload as { projectKey?: string } | undefined)?.projectKey
   );
-  const kvsState = await getProjectState(projectKey);
-  const { state, syncMeta } = await syncProjectStateWithJira({
-    projectKey: kvsState.projectKey,
-    fixVersion: kvsState.fixVersion,
-    kvsState
-  });
-
-  const budgetAudit = auditMilestoneBudgets({
-    projectKey: state.projectKey,
-    fixVersion: state.fixVersion,
-    targetPlatforms: state.targetPlatforms,
-    baseline: state.baseline,
-    tickets: state.tickets
-  });
-
-  const certAudit = evaluatePlatformCertChecklist({
-    projectKey: state.projectKey,
-    fixVersion: state.fixVersion,
-    platforms: state.targetPlatforms,
-    evidence: state.evidence,
-    waivers: state.waivers
-  });
-
-  const localeSummaries = Object.entries(state.localeSamplesByIssue).map(
-    ([issueKey, entries]) =>
-      validateLocalizationSafety({
-        issueKey,
-        entries
-      })
-  );
-
-  return {
-    state,
-    jiraSync: syncMeta,
-    budgetAudit,
-    certAudit,
-    localeSummaries,
-    waiverChain: verifyWaiverChain(state.waivers)
-  };
+  return buildDashboardPayload(projectKey);
 });
 
 resolver.define('seedPatch14Demo', async ({ payload, context }) => {
@@ -97,45 +105,7 @@ resolver.define('seedPatch14Demo', async ({ payload, context }) => {
     (payload as { projectKey?: string } | undefined)?.projectKey
   );
   await seedDemoProjectState(projectKey);
-  const kvsState = await getProjectState(projectKey);
-  const { state, syncMeta } = await syncProjectStateWithJira({
-    projectKey: kvsState.projectKey,
-    fixVersion: kvsState.fixVersion,
-    kvsState
-  });
-
-  const budgetAudit = auditMilestoneBudgets({
-    projectKey: state.projectKey,
-    fixVersion: state.fixVersion,
-    targetPlatforms: state.targetPlatforms,
-    baseline: state.baseline,
-    tickets: state.tickets
-  });
-
-  const certAudit = evaluatePlatformCertChecklist({
-    projectKey: state.projectKey,
-    fixVersion: state.fixVersion,
-    platforms: state.targetPlatforms,
-    evidence: state.evidence,
-    waivers: state.waivers
-  });
-
-  const localeSummaries = Object.entries(state.localeSamplesByIssue).map(
-    ([issueKey, entries]) =>
-      validateLocalizationSafety({
-        issueKey,
-        entries
-      })
-  );
-
-  return {
-    state,
-    jiraSync: syncMeta,
-    budgetAudit,
-    certAudit,
-    localeSummaries,
-    waiverChain: verifyWaiverChain(state.waivers)
-  };
+  return buildDashboardPayload(projectKey);
 });
 
 resolver.define('getIssueCertSummary', async ({ payload, context }) => {
@@ -227,16 +197,23 @@ resolver.define('logWaiverFromUi', async ({ payload, context }) => {
       ? String((context as Record<string, unknown>).accountId)
       : 'jira-release-producer';
 
-  const { waiver } = await appendProjectWaiver({
-    projectKey,
-    fixVersion: p.fixVersion,
-    ruleId: p.ruleId,
-    approverAccountId: accountId,
-    rationale: p.rationale,
-    expiresAt: p.expiresAt
-  });
-
-  return { status: 'WAIVER_RECORDED', waiver };
+  try {
+    const { waiver } = await appendProjectWaiver({
+      projectKey,
+      fixVersion: p.fixVersion,
+      ruleId: p.ruleId,
+      approverAccountId: accountId,
+      rationale: p.rationale,
+      expiresAt: p.expiresAt?.trim() || undefined
+    });
+    const dashboard = await buildDashboardPayload(projectKey);
+    return { status: 'WAIVER_RECORDED', waiver, dashboard };
+  } catch (err) {
+    return {
+      status: 'ERROR',
+      error: err instanceof Error ? err.message : String(err)
+    };
+  }
 });
 
 export const resolverHandler = resolver.getDefinitions();

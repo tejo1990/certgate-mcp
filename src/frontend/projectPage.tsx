@@ -6,29 +6,64 @@ import ForgeReconciler, {
   Code,
   Heading,
   Inline,
+  Label,
   Lozenge,
   ProgressBar,
   SectionMessage,
   Spinner,
   Stack,
   Strong,
-  Text
+  Text,
+  Textfield,
+  xcss
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
+
+interface PlatformSummaryCard {
+  platform: string;
+  shortName: string;
+  displayName: string;
+  combinedVerdict: 'CERT_PASS' | 'CERT_WARN' | 'CERT_REJECT_RISK';
+  budgetVerdict: 'CERT_PASS' | 'CERT_WARN' | 'CERT_REJECT_RISK';
+  certVerdict: 'CERT_PASS' | 'CERT_REJECT_RISK';
+  peakMetricLabel: string;
+  peakMetricSummary: string;
+  peakUtilizationPercent: number;
+  breachedMetricCount: number;
+  passedRules: number;
+  waivedRules: number;
+  blockedRules: number;
+  totalRules: number;
+  readinessRatio: number;
+}
+
+interface BlockingRule {
+  ruleId: string;
+  platform: string;
+  authority: string;
+  title: string;
+  state: string;
+  remediation: string;
+}
+
+interface WaiverItem {
+  waiverId: string;
+  ruleId: string;
+  approverAccountId: string;
+  rationale: string;
+  createdAt: string;
+  expiresAt?: string;
+  recordHash: string;
+}
 
 interface DashboardPayload {
   state: {
     projectKey: string;
     fixVersion: string;
     seededDemo: boolean;
-    waivers: Array<{
-      waiverId: string;
-      ruleId: string;
-      approverAccountId: string;
-      rationale: string;
-      recordHash: string;
-    }>;
+    waivers: WaiverItem[];
   };
+  platformSummaryCards: PlatformSummaryCard[];
   budgetAudit: {
     overallVerdict: 'CERT_PASS' | 'CERT_WARN' | 'CERT_REJECT_RISK';
     evaluatedTicketCount: number;
@@ -68,14 +103,7 @@ interface DashboardPayload {
       totalRules: number;
       readinessRatio: number;
     }>;
-    blockingRules: Array<{
-      ruleId: string;
-      platform: string;
-      authority: string;
-      title: string;
-      state: string;
-      remediation: string;
-    }>;
+    blockingRules: BlockingRule[];
   };
   localeSummaries: Array<{
     issueKey: string;
@@ -96,6 +124,41 @@ interface DashboardPayload {
   };
 }
 
+interface LogWaiverUiResponse {
+  status: 'WAIVER_RECORDED' | 'ERROR';
+  waiver?: WaiverItem;
+  dashboard?: DashboardPayload;
+  error?: string;
+}
+
+const summaryCardStyle = xcss({
+  backgroundColor: 'elevation.surface.raised',
+  borderColor: 'color.border',
+  borderStyle: 'solid',
+  borderWidth: 'border.width',
+  borderRadius: 'radius.medium',
+  padding: 'space.150',
+  width: '220px'
+});
+
+const waiverPanelStyle = xcss({
+  backgroundColor: 'color.background.neutral',
+  borderColor: 'color.border.bold',
+  borderStyle: 'solid',
+  borderWidth: 'border.width',
+  borderRadius: 'radius.medium',
+  padding: 'space.200'
+});
+
+const detailCardStyle = xcss({
+  backgroundColor: 'elevation.surface',
+  borderColor: 'color.border',
+  borderStyle: 'solid',
+  borderWidth: 'border.width',
+  borderRadius: 'radius.medium',
+  padding: 'space.150'
+});
+
 function verdictAppearance(verdict: string): 'success' | 'moved' | 'removed' {
   if (verdict === 'CERT_PASS') return 'success';
   if (verdict === 'CERT_WARN') return 'moved';
@@ -106,6 +169,16 @@ const ProjectPageApp = () => {
   const [dashboard, setDashboard] = useState<DashboardPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [seeding, setSeeding] = useState(false);
+
+  const [activeWaiverRule, setActiveWaiverRule] = useState<BlockingRule | null>(null);
+  const [waiverRationale, setWaiverRationale] = useState('');
+  const [waiverExpiresAt, setWaiverExpiresAt] = useState('');
+  const [submittingWaiver, setSubmittingWaiver] = useState(false);
+  const [waiverNotice, setWaiverNotice] = useState<{
+    type: 'success' | 'error';
+    text: string;
+    hash?: string;
+  } | null>(null);
 
   const loadDashboard = async () => {
     setLoading(true);
@@ -123,11 +196,69 @@ const ProjectPageApp = () => {
 
   const handleSeedDemo = async () => {
     setSeeding(true);
+    setWaiverNotice(null);
+    setActiveWaiverRule(null);
     try {
       const res = (await invoke('seedPatch14Demo', {})) as DashboardPayload;
       setDashboard(res);
     } finally {
       setSeeding(false);
+    }
+  };
+
+  const openWaiverForm = (rule: BlockingRule) => {
+    setActiveWaiverRule(rule);
+    setWaiverRationale(
+      `Producer approved ${dashboard?.state.fixVersion ?? 'milestone'} exception for ${rule.ruleId} pending next hotfix.`
+    );
+    setWaiverExpiresAt('');
+    setWaiverNotice(null);
+  };
+
+  const handleSubmitWaiver = async () => {
+    if (!dashboard || !activeWaiverRule) return;
+    const trimmedRationale = waiverRationale.trim();
+    if (trimmedRationale.length < 12) {
+      setWaiverNotice({
+        type: 'error',
+        text: `Waiver rationale must be at least 12 characters (currently ${trimmedRationale.length}).`
+      });
+      return;
+    }
+
+    setSubmittingWaiver(true);
+    setWaiverNotice(null);
+    try {
+      const res = (await invoke('logWaiverFromUi', {
+        projectKey: dashboard.state.projectKey,
+        fixVersion: dashboard.state.fixVersion,
+        ruleId: activeWaiverRule.ruleId,
+        rationale: trimmedRationale,
+        expiresAt: waiverExpiresAt.trim() || undefined
+      })) as LogWaiverUiResponse;
+
+      if (res.status === 'WAIVER_RECORDED' && res.waiver) {
+        if (res.dashboard) {
+          setDashboard(res.dashboard);
+        } else {
+          await loadDashboard();
+        }
+        setActiveWaiverRule(null);
+        setWaiverRationale('');
+        setWaiverExpiresAt('');
+        setWaiverNotice({
+          type: 'success',
+          text: `Recorded immutable waiver ${res.waiver.waiverId} for ${res.waiver.ruleId}.`,
+          hash: res.waiver.recordHash
+        });
+      } else {
+        setWaiverNotice({
+          type: 'error',
+          text: res.error || 'Failed to record certification waiver.'
+        });
+      }
+    } finally {
+      setSubmittingWaiver(false);
     }
   };
 
@@ -162,7 +293,7 @@ const ProjectPageApp = () => {
         </Inline>
       </Inline>
 
-      <Inline space="space.150">
+      <Inline space="space.150" shouldWrap>
         <Lozenge appearance={verdictAppearance(dashboard.budgetAudit.overallVerdict)} isBold>
           BUDGET: {dashboard.budgetAudit.overallVerdict}
         </Lozenge>
@@ -190,10 +321,184 @@ const ProjectPageApp = () => {
         </SectionMessage>
       )}
 
+      {/* 5-Platform At-a-Glance Summary Matrix */}
+      <Stack space="space.150">
+        <Heading size="medium">0. Multi-Platform Executive Readiness Matrix (5 Platforms)</Heading>
+        <Inline space="space.150" shouldWrap>
+          {dashboard.platformSummaryCards.map((card) => (
+            <Box key={card.platform} xcss={summaryCardStyle}>
+              <Stack space="space.100">
+                <Inline spread="space-between" alignBlock="center">
+                  <Strong>{card.shortName}</Strong>
+                  <Lozenge appearance={verdictAppearance(card.combinedVerdict)} isBold>
+                    {card.combinedVerdict === 'CERT_PASS'
+                      ? 'PASS'
+                      : card.combinedVerdict === 'CERT_WARN'
+                        ? 'WARN'
+                        : 'RISK'}
+                  </Lozenge>
+                </Inline>
+                <Text>
+                  Peak: {card.peakMetricSummary} ({card.peakUtilizationPercent}%)
+                </Text>
+                <Text>
+                  Cert Gates: {card.passedRules + card.waivedRules}/{card.totalRules} ready
+                  {card.waivedRules > 0 ? ` (${card.waivedRules} waived)` : ''}
+                </Text>
+                <ProgressBar
+                  appearance={card.blockedRules === 0 ? 'success' : 'default'}
+                  value={Math.min(1, Math.max(0, card.readinessRatio))}
+                />
+                <Inline space="space.050" shouldWrap>
+                  <Lozenge appearance={verdictAppearance(card.budgetVerdict)}>
+                    Budget {card.breachedMetricCount > 0 ? `(${card.breachedMetricCount} breach)` : 'OK'}
+                  </Lozenge>
+                  <Lozenge appearance={verdictAppearance(card.certVerdict)}>
+                    {card.blockedRules > 0 ? `${card.blockedRules} blocked` : 'Cert OK'}
+                  </Lozenge>
+                </Inline>
+              </Stack>
+            </Box>
+          ))}
+        </Inline>
+      </Stack>
+
+      {/* Blocking Certification Gates + 1-Click SHA-256 Waiver Form */}
+      <Stack space="space.150">
+        <Heading size="medium">
+          1. Blocking Certification Gates &amp; 1-Click SHA-256 Waivers (
+          {dashboard.certAudit.blockingRules.length} blocking)
+        </Heading>
+
+        {waiverNotice && (
+          <SectionMessage
+            appearance={waiverNotice.type === 'success' ? 'success' : 'error'}
+            title={
+              waiverNotice.type === 'success'
+                ? 'SHA-256 Waiver Appended to Chain'
+                : 'Waiver Validation Error'
+            }
+          >
+            <Text>{waiverNotice.text}</Text>
+            {waiverNotice.hash && (
+              <Text>
+                Chained Record Hash: <Code>{waiverNotice.hash}</Code>
+              </Text>
+            )}
+          </SectionMessage>
+        )}
+
+        {activeWaiverRule && (
+          <Box xcss={waiverPanelStyle}>
+            <Stack space="space.150">
+              <Inline spread="space-between" alignBlock="center">
+                <Strong>
+                  Record Immutable SHA-256 Waiver — {activeWaiverRule.ruleId} (
+                  {activeWaiverRule.platform} · {activeWaiverRule.title})
+                </Strong>
+                <Lozenge appearance="moved">HUMAN PRODUCER SIGN-OFF</Lozenge>
+              </Inline>
+              <Stack space="space.050">
+                <Label labelFor="waiver-rationale">
+                  Producer Rationale (min 12 chars · hashed into immutable chain)
+                </Label>
+                <Textfield
+                  id="waiver-rationale"
+                  value={waiverRationale}
+                  onChange={(e) => setWaiverRationale(e.target.value)}
+                  placeholder="Describe concrete mitigation and target hotfix milestone..."
+                />
+              </Stack>
+              <Stack space="space.050">
+                <Label labelFor="waiver-expires">
+                  Optional Expiry Timestamp (ISO-8601, e.g. 2026-12-31T23:59:59Z)
+                </Label>
+                <Textfield
+                  id="waiver-expires"
+                  value={waiverExpiresAt}
+                  onChange={(e) => setWaiverExpiresAt(e.target.value)}
+                  placeholder="Leave blank for milestone-scoped waiver"
+                />
+              </Stack>
+              <Inline space="space.100">
+                <Button
+                  appearance="primary"
+                  isDisabled={submittingWaiver}
+                  onClick={() => void handleSubmitWaiver()}
+                >
+                  {submittingWaiver ? 'Signing SHA-256 Waiver...' : 'Sign & Append SHA-256 Waiver'}
+                </Button>
+                <Button
+                  appearance="subtle"
+                  isDisabled={submittingWaiver}
+                  onClick={() => setActiveWaiverRule(null)}
+                >
+                  Cancel
+                </Button>
+              </Inline>
+            </Stack>
+          </Box>
+        )}
+
+        {dashboard.certAudit.blockingRules.length === 0 ? (
+          <SectionMessage appearance="success" title="All Mandatory Certification Gates Cleared">
+            <Text>PS5 TRC, Xbox XR, Nintendo Lotcheck, iOS, and Steam Deck gates are ready.</Text>
+          </SectionMessage>
+        ) : (
+          dashboard.certAudit.blockingRules.map((rule) => (
+            <SectionMessage
+              key={rule.ruleId}
+              appearance="error"
+              title={`${rule.ruleId} [${rule.platform} · ${rule.authority}] — ${rule.title}`}
+            >
+              <Stack space="space.100">
+                <Text>
+                  State: {rule.state} — {rule.remediation}
+                </Text>
+                <Inline space="space.100">
+                  <Button
+                    appearance={activeWaiverRule?.ruleId === rule.ruleId ? 'primary' : 'default'}
+                    onClick={() => openWaiverForm(rule)}
+                  >
+                    {activeWaiverRule?.ruleId === rule.ruleId
+                      ? 'Waiver Form Open Above'
+                      : `Log SHA-256 Waiver for ${rule.ruleId}`}
+                  </Button>
+                </Inline>
+              </Stack>
+            </SectionMessage>
+          ))
+        )}
+
+        {dashboard.state.waivers.length > 0 && (
+          <Box xcss={detailCardStyle}>
+            <Stack space="space.100">
+              <Inline spread="space-between" alignBlock="center">
+                <Strong>Immutable SHA-256 Waiver Audit Ledger ({dashboard.state.waivers.length})</Strong>
+                <Lozenge appearance={dashboard.waiverChain.valid ? 'success' : 'removed'}>
+                  {dashboard.waiverChain.valid ? 'CHAIN INTACT' : 'TAMPERED'}
+                </Lozenge>
+              </Inline>
+              {dashboard.state.waivers.map((w) => (
+                <Inline key={w.waiverId} space="space.100" alignBlock="center" shouldWrap>
+                  <Lozenge appearance="inprogress">{w.waiverId}</Lozenge>
+                  <Strong>{w.ruleId}</Strong>
+                  <Text>
+                    by {w.approverAccountId} — {w.rationale}
+                  </Text>
+                  <Code>{w.recordHash.slice(0, 16)}…</Code>
+                </Inline>
+              ))}
+            </Stack>
+          </Box>
+        )}
+      </Stack>
+
+      {/* Detailed Hardware & OTA Budget Progress Bars */}
       <Stack space="space.200">
-        <Heading size="medium">1. Platform Hardware &amp; OTA Budget Ceilings</Heading>
+        <Heading size="medium">2. Platform Hardware &amp; OTA Budget Ceilings</Heading>
         {dashboard.budgetAudit.platforms.map((platform) => (
-          <Box key={platform.platform} padding="space.150">
+          <Box key={platform.platform} xcss={detailCardStyle}>
             <Stack space="space.100">
               <Inline spread="space-between" alignBlock="center">
                 <Strong>{platform.displayName}</Strong>
@@ -227,34 +532,11 @@ const ProjectPageApp = () => {
         ))}
       </Stack>
 
-      <Stack space="space.150">
-        <Heading size="medium">
-          2. Blocking Certification Gates ({dashboard.certAudit.blockingRules.length})
-        </Heading>
-        {dashboard.certAudit.blockingRules.length === 0 ? (
-          <SectionMessage appearance="success" title="All Mandatory Certification Gates Cleared">
-            <Text>PS5 TRC, Xbox XR, Nintendo Lotcheck, iOS, and Steam Deck gates are ready.</Text>
-          </SectionMessage>
-        ) : (
-          dashboard.certAudit.blockingRules.map((rule) => (
-            <SectionMessage
-              key={rule.ruleId}
-              appearance="error"
-              title={`${rule.ruleId} [${rule.platform} · ${rule.authority}] — ${rule.title}`}
-            >
-              <Text>
-                State: {rule.state} — {rule.remediation}
-              </Text>
-            </SectionMessage>
-          ))
-        )}
-      </Stack>
-
       {dashboard.budgetAudit.topOffenderSummary.length > 0 && (
         <Stack space="space.100">
           <Heading size="medium">3. Top Offender Tickets</Heading>
           {dashboard.budgetAudit.topOffenderSummary.map((offender) => (
-            <Inline key={offender.issueKey} space="space.150" alignBlock="center">
+            <Inline key={offender.issueKey} space="space.150" alignBlock="center" shouldWrap>
               <Strong>{offender.issueKey}</Strong>
               <Text>{offender.summary}</Text>
               <Badge>{offender.vramDeltaMb} MB VRAM</Badge>
@@ -268,7 +550,7 @@ const ProjectPageApp = () => {
         <Stack space="space.100">
           <Heading size="medium">4. Localization Safety Audits</Heading>
           {dashboard.localeSummaries.map((loc) => (
-            <Inline key={loc.issueKey} space="space.100" alignBlock="center">
+            <Inline key={loc.issueKey} space="space.100" alignBlock="center" shouldWrap>
               <Strong>{loc.issueKey}</Strong>
               <Lozenge appearance={verdictAppearance(loc.overallVerdict)}>
                 {loc.overallVerdict}
