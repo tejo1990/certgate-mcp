@@ -143,9 +143,9 @@ export const CERT_RULE_MATRIX: readonly CertRuleDefinition[] = [
     ruleId: 'IOS-OTA-200',
     platform: 'IOS',
     authority: 'APPLE_IOS',
-    title: '200 MB Cellular OTA Download Compliance',
+    title: '200 MB Default Cellular OTA Threshold',
     requirement:
-      'App Store binary + initial on-demand bundle stays within 200 MB cellular OTA threshold.',
+      "Keep App Store binary + initial bundle within Apple's default 200 MB cellular download prompt threshold ('Ask If Over 200 MB') to prevent mobile UA install drop-off.",
     requiresConfluenceSignoff: false,
     severity: 'MANDATORY'
   },

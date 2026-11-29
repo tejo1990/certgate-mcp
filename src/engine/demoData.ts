@@ -5,8 +5,9 @@ export const DEMO_FIX_VERSION = 'Patch 1.4.0';
 /**
  * Deterministic 1-click "Patch 1.4 Cert Failure Demo" dataset for 30-second judge testing.
  * Triggers:
- *  - iOS 200 MB Cellular OTA breach (224 MB / 200 MB)
- *  - Nintendo Switch 3.2 GB VRAM breach (3,460 MB / 3,200 MB)
+ *  - iOS 200 MB default cellular OTA threshold breach (224 MB / 200 MB)
+ *  - Nintendo Switch 3.2 GB Unified Memory (VRAM + RAM) breach (4,022 MB / 3,200 MB),
+ *    even though individual VRAM (2,340/2,400) and RAM (1,682/2,048) stay under sub-pool caps
  *  - PS5 TRC-R4070 QA failure + Lotcheck LOT-002 missing evidence + Steam Deck SDV-001 in-progress
  *  - Localization placeholder mismatch (de), unbalanced TMP tag (ja), and hard-cap UI overflow (de)
  */
@@ -23,8 +24,8 @@ export function buildPatch14DemoSeed(
     baseline: {
       projectKey: key,
       fixVersion: DEMO_FIX_VERSION,
-      baseVramMb: 2820,
-      baseRamMb: 2740,
+      baseVramMb: 1700,
+      baseRamMb: 1200,
       basePackageSizeMb: 144,
       baseShaderVariants: 9100
     },
@@ -153,7 +154,7 @@ export function buildPatch14DemoSeed(
         ruleId: 'IOS-OTA-200',
         status: 'FAILED',
         jiraIssueKeys: [`${key}-101`],
-        notes: 'Binary + initial bundle projected at 224 MB (> 200 MB cellular OTA cap).'
+        notes: "Binary + initial bundle projected at 224 MB (> Apple's default 200 MB cellular OTA prompt threshold)."
       },
       {
         ruleId: 'IOS-ATT-EULA',

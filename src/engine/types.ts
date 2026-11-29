@@ -22,6 +22,7 @@ export interface PlatformBudgetCap {
   displayName: string;
   vramCapMb: number;
   ramCapMb: number;
+  unifiedMemoryCapMb?: number;
   otaPackageCapMb: number;
   shaderVariantCap: number;
   warnThresholdRatio: number;
@@ -52,7 +53,7 @@ export interface TicketBudgetEntry {
 }
 
 export interface BudgetMetricReport {
-  metric: 'vramMb' | 'ramMb' | 'packageSizeMb' | 'shaderVariants';
+  metric: 'vramMb' | 'ramMb' | 'unifiedMemoryMb' | 'packageSizeMb' | 'shaderVariants';
   label: string;
   unit: 'MB' | 'variants';
   baseline: number;

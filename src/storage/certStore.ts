@@ -29,8 +29,8 @@ export function createEmptyProjectState(
     baseline: {
       projectKey: key,
       fixVersion,
-      baseVramMb: 2400,
-      baseRamMb: 2200,
+      baseVramMb: 1200,
+      baseRamMb: 1000,
       basePackageSizeMb: 120,
       baseShaderVariants: 7500
     },

@@ -16,32 +16,35 @@ export const PLATFORM_BUDGET_CAPS: Readonly<Record<PlatformId, PlatformBudgetCap
   PS5: {
     platform: 'PS5',
     displayName: 'PlayStation 5 (TRC)',
-    vramCapMb: 12288,
-    ramCapMb: 12288,
+    vramCapMb: 10500,
+    ramCapMb: 6000,
+    unifiedMemoryCapMb: 13500,
     otaPackageCapMb: 102400,
     shaderVariantCap: 50000,
     warnThresholdRatio: 0.85,
-    notes: '12 GB unified GDDR6 app budget; TRC stability & rest-mode headroom.'
+    notes: '13.5 GB usable unified GDDR6 game pool (~2.5 GB OS reserve) with conservative VRAM/RAM sub-pool caps.'
   },
   XBOX_SERIES: {
     platform: 'XBOX_SERIES',
     displayName: 'Xbox Series S|X (XR Parity)',
-    vramCapMb: 8192,
-    ramCapMb: 8192,
+    vramCapMb: 5750,
+    ramCapMb: 3500,
+    unifiedMemoryCapMb: 8000,
     otaPackageCapMb: 102400,
     shaderVariantCap: 50000,
     warnThresholdRatio: 0.85,
-    notes: 'Bounded by Xbox Series S usable memory floor (~8 GB) for XR parity compliance.'
+    notes: 'Bounded by Xbox Series S 8 GB usable unified pool (~5.75 GB fast VRAM + standard pool) for XR parity compliance.'
   },
   SWITCH: {
     platform: 'SWITCH',
     displayName: 'Nintendo Switch (Lotcheck)',
-    vramCapMb: 3200,
-    ramCapMb: 3200,
+    vramCapMb: 2400,
+    ramCapMb: 2048,
+    unifiedMemoryCapMb: 3200,
     otaPackageCapMb: 16384,
     shaderVariantCap: 15000,
     warnThresholdRatio: 0.85,
-    notes: '3.2 GB usable app memory ceiling & 16 GB cartridge size tier.'
+    notes: '3.2 GB combined unified app memory ceiling (~0.8 GB Horizon OS reserve) & 16 GB cartridge size tier.'
   },
   IOS: {
     platform: 'IOS',
@@ -51,17 +54,18 @@ export const PLATFORM_BUDGET_CAPS: Readonly<Record<PlatformId, PlatformBudgetCap
     otaPackageCapMb: 200,
     shaderVariantCap: 10000,
     warnThresholdRatio: 0.85,
-    notes: 'Hard 200 MB cellular OTA download limit & baseline iOS Jetsam ceiling.'
+    notes: "Apple default 200 MB cellular OTA prompt threshold ('Ask If Over 200 MB', mobile UA conversion cliff) & baseline iOS Jetsam ceiling."
   },
   STEAM_DECK: {
     platform: 'STEAM_DECK',
     displayName: 'Steam Deck Verified (SteamOS)',
-    vramCapMb: 11264,
-    ramCapMb: 11264,
+    vramCapMb: 10000,
+    ramCapMb: 10000,
+    unifiedMemoryCapMb: 14000,
     otaPackageCapMb: 65536,
     shaderVariantCap: 35000,
     warnThresholdRatio: 0.85,
-    notes: '11 GB unified APU memory budget & shader pre-cache stability ceiling.'
+    notes: '14 GB usable unified LPDDR5 APU pool (~2 GB SteamOS/Proton reserve) & shader pre-cache stability ceiling.'
   }
 };
 
@@ -198,6 +202,20 @@ export function auditMilestoneBudgets(
         tickets: applicableTickets,
         selector: (t) => t.ramDeltaMb
       }),
+      ...(cap.unifiedMemoryCapMb !== undefined
+        ? [
+            evaluateMetric({
+              metric: 'unifiedMemoryMb',
+              label: 'Unified Memory (VRAM + RAM)',
+              unit: 'MB',
+              baseline: input.baseline.baseVramMb + input.baseline.baseRamMb,
+              hardCap: cap.unifiedMemoryCapMb,
+              warnThresholdRatio: cap.warnThresholdRatio,
+              tickets: applicableTickets,
+              selector: (t) => t.vramDeltaMb + t.ramDeltaMb
+            })
+          ]
+        : []),
       evaluateMetric({
         metric: 'packageSizeMb',
         label: 'OTA / Package Size',

@@ -7,7 +7,7 @@ import {
 } from '../src/engine';
 
 describe('auditMilestoneBudgets', () => {
-  it('flags iOS 200 MB cellular OTA breach and Switch 3.2 GB VRAM breach on Patch 1.4 demo seed', () => {
+  it('flags iOS 200 MB cellular OTA breach and Switch 3.2 GB Unified Memory breach on Patch 1.4 demo seed', () => {
     const seed = buildPatch14DemoSeed('GAME');
     const result = auditMilestoneBudgets({
       projectKey: seed.projectKey,
@@ -25,7 +25,7 @@ describe('auditMilestoneBudgets', () => {
     expect(ios.verdict).toBe('CERT_REJECT_RISK');
     expect(ios.breachedMetrics).toContain('packageSizeMb');
     const iosOta = ios.metrics.find((m) => m.metric === 'packageSizeMb')!;
-    // 144 + (92 + 4 + 2 + 2 - 20) = 224 MB > 200 MB cap
+    // 144 + (92 + 4 + 2 + 2 - 20) = 224 MB > 200 MB default cellular OTA threshold
     expect(iosOta.projectedTotal).toBe(224);
     expect(iosOta.hardCap).toBe(PLATFORM_BUDGET_CAPS.IOS.otaPackageCapMb);
     expect(iosOta.headroom).toBe(-24);
@@ -33,15 +33,83 @@ describe('auditMilestoneBudgets', () => {
 
     const sw = result.platforms.find((p) => p.platform === 'SWITCH')!;
     expect(sw.verdict).toBe('CERT_REJECT_RISK');
-    expect(sw.breachedMetrics).toContain('vramMb');
+    // Individual VRAM (2,340/2,400) and RAM (1,682/2,048) stay under sub-pool caps,
+    // while combined Unified Memory (4,022/3,200 MB) catches the real Switch OOM breach!
+    expect(sw.breachedMetrics).toEqual(['unifiedMemoryMb']);
     const swVram = sw.metrics.find((m) => m.metric === 'vramMb')!;
-    // 2820 + (160 + 600 - 120) = 3460 MB > 3200 MB cap
-    expect(swVram.projectedTotal).toBe(3460);
-    expect(swVram.headroom).toBe(-260);
-    expect(swVram.topOffenders[0]?.issueKey).toBe('GAME-102');
+    expect(swVram.projectedTotal).toBe(2340);
+    expect(swVram.status).toBe('WARN');
+    const swUnified = sw.metrics.find((m) => m.metric === 'unifiedMemoryMb')!;
+    expect(swUnified.projectedTotal).toBe(4022);
+    expect(swUnified.hardCap).toBe(3200);
+    expect(swUnified.headroom).toBe(-822);
+    expect(swUnified.topOffenders[0]?.issueKey).toBe('GAME-102');
 
     const ps5 = result.platforms.find((p) => p.platform === 'PS5')!;
     expect(ps5.verdict).toBe('CERT_PASS');
+    const xbox = result.platforms.find((p) => p.platform === 'XBOX_SERIES')!;
+    expect(xbox.verdict).toBe('CERT_PASS');
+  });
+
+  it('catches Unified Memory (VRAM + RAM) overflow across PS5, Xbox Series S, Switch, and Steam Deck even when individual pools pass', () => {
+    // Xbox Series S: VRAM cap 5,750 / RAM cap 3,500 / Unified cap 8,000
+    // Projected: VRAM 5,000 (PASS) + RAM 3,200 (PASS) = 8,200 MB > 8,000 MB Unified (FAIL!)
+    const xboxResult = auditMilestoneBudgets({
+      projectKey: 'GAME',
+      fixVersion: '1.6.0',
+      targetPlatforms: ['XBOX_SERIES'],
+      baseline: {
+        projectKey: 'GAME',
+        fixVersion: '1.6.0',
+        baseVramMb: 4600,
+        baseRamMb: 2800,
+        basePackageSizeMb: 5000,
+        baseShaderVariants: 10000
+      },
+      tickets: [
+        {
+          issueKey: 'GAME-401',
+          summary: 'Open-world streaming buffers',
+          fixVersion: '1.6.0',
+          vramDeltaMb: 400,
+          ramDeltaMb: 400,
+          packageSizeDeltaMb: 50,
+          shaderVariantDelta: 200,
+          updatedAt: '2026-12-01T00:00:00Z'
+        }
+      ]
+    });
+    const xbox = xboxResult.platforms[0]!;
+    expect(xbox.verdict).toBe('CERT_REJECT_RISK');
+    expect(xbox.breachedMetrics).toEqual(['unifiedMemoryMb']);
+    expect(xbox.metrics.find((m) => m.metric === 'vramMb')?.status).toBe('WARN');
+    expect(xbox.metrics.find((m) => m.metric === 'ramMb')?.status).toBe('WARN');
+    const xboxUnified = xbox.metrics.find((m) => m.metric === 'unifiedMemoryMb')!;
+    expect(xboxUnified.projectedTotal).toBe(8200);
+    expect(xboxUnified.hardCap).toBe(8000);
+    expect(xboxUnified.headroom).toBe(-200);
+
+    // PS5 (13,500 MB unified) & Steam Deck (14,000 MB unified)
+    const highEnd = auditMilestoneBudgets({
+      projectKey: 'GAME',
+      fixVersion: '1.6.0',
+      targetPlatforms: ['PS5', 'STEAM_DECK'],
+      baseline: {
+        projectKey: 'GAME',
+        fixVersion: '1.6.0',
+        baseVramMb: 9000,
+        baseRamMb: 5200,
+        basePackageSizeMb: 20000,
+        baseShaderVariants: 15000
+      },
+      tickets: []
+    });
+    expect(highEnd.platforms.find((p) => p.platform === 'PS5')?.breachedMetrics).toEqual([
+      'unifiedMemoryMb'
+    ]);
+    expect(highEnd.platforms.find((p) => p.platform === 'STEAM_DECK')?.breachedMetrics).toEqual([
+      'unifiedMemoryMb'
+    ]);
   });
 
   it('produces identical SHA-256 auditDigest regardless of ticket insertion order', () => {
