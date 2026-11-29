@@ -10,12 +10,15 @@ description: >-
 
 Use this open-source skill in your IDE coding agent (Claude Code, Cursor, Codex, Antigravity)
 connected to **Atlassian Managed MCP (`https://mcp.atlassian.com/v2/mcp`)** with the **CertGate MCP**
-Forge app (`app.rovo.tag: certgate`) installed on your Jira Cloud site.
+Forge app (`rovo:mcp` module `certgate-mcp-server`) installed on your Jira Cloud site.
 
 ## Why This Skill Exists
 
-A single failed Sony PS5 TRC, Xbox XR, Nintendo Lotcheck, or Apple iOS 200 MB cellular OTA
-submission costs game studios **$50,000+ in resubmission/QA burn and 2–4 weeks of launch slip**.
+A single failed Sony PS5 TRC, Xbox XR, or Nintendo Lotcheck certification pass resets the
+4–7 business day platform QA review clock—typically burning tens of thousands of dollars in
+extended QA/engineering crunch and causing 2–4 weeks of launch slip. Likewise, exceeding Apple's
+default 200 MB cellular OTA prompt threshold (`Ask If Over 200 MB`) triggers a Wi-Fi download
+friction wall that hurts mobile user-acquisition install conversion.
 CertGate MCP runs **100% deterministic TypeScript verification on Atlassian Forge** (`Runs on Atlassian`,
 zero external egress, zero LLM billing) and returns tamper-evident SHA-256 audit digests directly to
 both Jira and your IDE agent.
@@ -31,7 +34,7 @@ Invoke CertGate MCP tools **before** opening or merging a PR that touches any of
 ## Deterministic Tool Workflow
 
 ### 1. Check Milestone Hardware & OTA Budgets
-Call `certgate` tool **`audit-milestone-budgets`**:
+Call CertGate MCP tool **`audit-milestone-budgets`**:
 ```json
 {
   "projectKey": "GAME",
@@ -39,11 +42,11 @@ Call `certgate` tool **`audit-milestone-budgets`**:
   "targetPlatforms": "PS5,XBOX_SERIES,SWITCH,IOS,STEAM_DECK"
 }
 ```
-- **STOP MERGE** if `overallVerdict === "CERT_REJECT_RISK"` (for example, iOS OTA > 200 MB or Switch VRAM > 3,200 MB).
+- **STOP MERGE** if `overallVerdict === "CERT_REJECT_RISK"` (for example, iOS OTA > 200 MB default cellular prompt threshold, or Switch unified `VRAM + RAM` > 3,200 MB).
 - Quote the exact `topOffenders` tickets and negative headroom in your PR review comment.
 
 ### 2. Audit Mandatory Platform Certification Gates
-Call `certgate` tool **`evaluate-platform-cert-checklist`**:
+Call CertGate MCP tool **`evaluate-platform-cert-checklist`**:
 ```json
 {
   "projectKey": "GAME",

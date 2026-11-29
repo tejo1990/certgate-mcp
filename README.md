@@ -7,7 +7,7 @@
 
 ## What Problem It Solves
 
-Failing a Sony PS5 TRC, Xbox XR (Series S parity), Nintendo Switch Lotcheck, Apple iOS 200 MB cellular OTA cap, or Steam Deck Verified submission costs game studios **$50,000+ in resubmission/QA burn and 2–4 weeks of launch delay**.
+Failing a Sony PS5 TRC, Xbox XR (Series S parity), Nintendo Switch Lotcheck, or Steam Deck Verified submission resets the 4–7 business day platform certification queue—typically costing game studios **tens of thousands of dollars in extended QA/engineering crunch and missed launch windows (2–4 weeks of slip)**. Crossing Apple's **default 200 MB cellular OTA prompt threshold (`Ask If Over 200 MB`)** similarly triggers a Wi-Fi download wall that hurts mobile user-acquisition install conversion.
 
 CertGate MCP brings deterministic certification gating directly into **Jira Cloud UI Kit**, **Rovo Agent (`Release Cert Producer`)**, **Rovo Skills (`rovo:skill`)**, and **external IDE coding agents via Atlassian Managed MCP (`rovo:mcp` + open-source `SKILL.md`)**.
 
@@ -15,7 +15,7 @@ CertGate MCP brings deterministic certification gating directly into **Jira Clou
 
 1. **Milestone Hardware & OTA Budget Guard (`audit-milestone-budgets`)**
    - Aggregates per-ticket `vramDeltaMb`, `ramDeltaMb`, `packageSizeDeltaMb`, and `shaderVariantDelta` across a Jira Fix Version (merging live Jira Cloud issues with Forge KVS).
-   - Enforces hard caps (e.g., iOS `200 MB` cellular OTA, Switch `3,200 MB` VRAM, Xbox Series S `8,192 MB` parity ceiling) and ranks `topOffenders` tickets.
+   - Enforces **combined Unified Memory (`VRAM + RAM`) ceilings** for shared-pool hardware (**PS5 `13,500 MB`**, **Xbox Series S parity `8,000 MB`**, **Switch `3,200 MB`**, **Steam Deck `14,000 MB`**) alongside conservative VRAM/RAM sub-pool caps and Apple's **default `200 MB` cellular OTA prompt threshold**, ranking `topOffenders` tickets.
 2. **Platform Certification Rule Matrix (`evaluate-platform-cert-checklist`)**
    - Evaluates 19 mandatory gates across **PS5 TRC**, **Xbox XR**, **Nintendo Lotcheck**, **iOS App Store**, and **Steam Deck Verified** against linked Jira QA evidence, Confluence sign-off URLs, and non-expired waivers.
 3. **Localization Placeholder & UI Overflow Guard (`validate-localization-safety`)**

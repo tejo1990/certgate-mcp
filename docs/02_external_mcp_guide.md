@@ -59,7 +59,7 @@ Once authenticated against a site with CertGate MCP installed, Atlassian Managed
 | Tool Key | Verb | Deterministic Function |
 | :--- | :--- | :--- |
 | `seed-demo-milestone` | `CREATE` | Loads the deterministic `Patch 1.4.0` multi-platform failure scenario into Forge KVS in < 1 second. |
-| `audit-milestone-budgets` | `GET` | Aggregates live Jira Fix Version + KVS deltas for VRAM, RAM, OTA size, and shaders across PS5, Xbox S\|X, Switch, iOS 200 MB OTA, and Steam Deck + returns SHA-256 `auditDigest`. |
+| `audit-milestone-budgets` | `GET` | Aggregates live Jira Fix Version + KVS deltas for VRAM, RAM, combined Unified Memory (`VRAM + RAM`), OTA size, and shaders across PS5, Xbox S\|X, Switch, iOS 200 MB default cellular OTA threshold, and Steam Deck + returns SHA-256 `auditDigest`. |
 | `evaluate-platform-cert-checklist` | `GET` | Evaluates 19 mandatory PS5 TRC, Xbox XR, Nintendo Lotcheck, iOS, and Steam Deck Verified rules against Jira QA evidence, Confluence sign-offs, and SHA-256 waivers. |
 | `validate-localization-safety` | `GET` | Validates `{0}`/`{name}`/`%s`/`%d` placeholder parity, `\n`/`<br>` line breaks, rich-text tag balance, `maxChars`, and `de`/`ru` `1.35x` UI overflow. |
 | `log-cert-waiver` | `CREATE` | Appends a human-approved, SHA-256 hash-chained waiver (`rationale >= 12 chars`) to Forge KVS. |

@@ -7,9 +7,9 @@
   - Bonus Track 1: **Best App with Atlassian MCP** (`rovo:mcp` + open-source `SKILL.md`)
   - Bonus Track 2: **Best Agents** (`rovo:agent` + `rovo:skill` + `action`)
 - **Judging Rubric Coverage (5 × 20%):**
-  1. *Potential Impact (20%)* → Opening 30s `$50K+` / 2–4 week console cert rejection pain hook
+  1. *Potential Impact (20%)* → Opening 30s console cert queue-reset crunch (2–4 week launch slip, tens of thousands of dollars in QA/dev burn) + iOS 200 MB cellular UA wall hook
   2. *Design (20%)* → 5-Platform Executive Readiness Matrix cards + inline 1-Click SHA-256 Waiver signing + Issue Panel
-  3. *Technological Implementation (20%)* → `Runs on Atlassian` zero egress, live Jira Cloud `/rest/api/3/search/jql` sync, deterministic TypeScript + SHA-256 hash chain, 27 passing tests
+  3. *Technological Implementation (20%)* → `Runs on Atlassian` zero egress, live Jira Cloud `/rest/api/3/search/jql` sync, Unified Memory (`VRAM + RAM`) hardware physics modeling, deterministic TypeScript + SHA-256 hash chain, 28 passing tests
   4. *Innovation (20%)* → Bridging Jira + Rovo Agent + IDE coding agents (`rovo:mcp` + `SKILL.md`) over one deterministic certification engine
   5. *Presentation (20%)* → Crisp English narration, zero fluff, live browser + IDE evidence
 
@@ -29,24 +29,24 @@
 
 ## Timestamped Script & Shot List
 
-### [0:00 – 0:30] Hook: The $50,000 Console Certification Trap *(Impact)*
-- **Visual:** Clean title slide or split graphic showing 5 platform badges (`PS5 TRC`, `Xbox XR`, `Nintendo Lotcheck`, `iOS 200 MB OTA`, `Steam Deck Verified`) with a red `SUBMISSION REJECTED` stamp, then fast cut to Jira `GAME` space.
-- **Narration (~70 words):**
-  > "For game studios shipping across PlayStation 5, Xbox, Nintendo Switch, iOS, and Steam Deck, failing a single platform certification rule—like Sony TRC save-corruption recovery, Nintendo Lotcheck, or Apple's hard 200-megabyte cellular OTA limit—doesn't just cause a bug. It triggers a mandatory resubmission costing $50,000+ in QA burn and two to four weeks of launch delay. Yet teams still track these hard limits across scattered spreadsheets and Jira comments. Meet **CertGate MCP**—a deterministic certification gate built 100% on Atlassian Forge."
+### [0:00 – 0:30] Hook: The Console Certification & Mobile OTA Trap *(Impact)*
+- **Visual:** Clean title slide or split graphic showing 5 platform badges (`PS5 TRC`, `Xbox XR`, `Nintendo Lotcheck`, `iOS 200 MB OTA`, `Steam Deck Verified`) with a red `CERT REJECTED — QUEUE RESET` stamp, then fast cut to Jira `GAME` space.
+- **Narration (~75 words):**
+  > "For game studios shipping across PlayStation 5, Xbox, Nintendo Switch, iOS, and Steam Deck, failing a single console certification rule—like Sony TRC save-corruption recovery or Nintendo Lotcheck—resets a four-to-seven business day review queue, burning tens of thousands of dollars in extended QA crunch and slipping launch by two to four weeks. Meanwhile on iOS, crossing Apple's default 200-megabyte cellular download prompt hurts mobile install conversion. Yet teams still track these ceilings across scattered spreadsheets. Meet **CertGate MCP**—a deterministic certification gate built 100% on Atlassian Forge."
 
 ---
 
-### [0:30 – 1:30] Live Jira UI Kit: 5-Platform Executive Matrix & Live Jira Sync *(Design + Tech)*
+### [0:30 – 1:30] Live Jira UI Kit: 5-Platform Executive Matrix & Unified Memory Catch *(Design + Tech)*
 - **Visual:** Tab 1 (`CertGate Readiness` in Jira). Click **`Seed Patch 1.4 Cert Failure Demo`** (1 click). Slowly pan down across:
   1. Top status pills: `BUDGET: CERT_REJECT_RISK`, `CERT MATRIX: CERT_REJECT_RISK`, `WAIVER CHAIN: SHA-256 VERIFIED (0)`, and **`JIRA SYNC: LIVE_PROJECT_FALLBACK`**.
-  2. **Section 0 — 5-Platform Executive Readiness Matrix Cards**: Point cursor at `Xbox S|X: PASS`, `iOS (200MB OTA): RISK (112%)`, `Switch (Lotcheck): RISK`, `PS5 (TRC): RISK`, `Steam Deck: RISK`.
-  3. Scroll briefly to **Section 2 (Budget Progress Bars)** & **Section 3 (Top Offender Tickets)**: Highlight `GAME-101` pushing iOS to `224 / 200 MB` (`-24 MB` headroom) and `GAME-102` pushing Switch VRAM to `3,460 / 3,200 MB` (`-260 MB` headroom).
-- **Narration (~145 words):**
+  2. **Section 0 — 5-Platform Executive Readiness Matrix Cards**: Point cursor at `Xbox S|X: PASS`, `iOS (200MB OTA): RISK (114% / 112%)`, `Switch (Lotcheck): RISK (126%)`, `PS5 (TRC): RISK`, `Steam Deck: RISK`.
+  3. Scroll briefly to **Section 2 (Budget Progress Bars)** & **Section 3 (Top Offender Tickets)**: Highlight `GAME-101` pushing iOS to `224 / 200 MB` (`-24 MB` headroom) and **Nintendo Switch Unified Memory (`VRAM + RAM`) hitting `4,022 / 3,200 MB` (`-822 MB` headroom)** even though VRAM (`2,340/2,400`) and RAM (`1,682/2,048`) stayed below individual sub-pool limits!
+- **Narration (~150 words):**
   > "Inside Jira, CertGate MCP renders a native Forge UI Kit Project Page. With one click—or automatically synced from live Jira issues via `asApp().requestJira` against Jira Cloud's `/rest/api/3/search/jql` API—producers get an instant five-platform executive readiness matrix.
   >
-  > Look at Patch 1.4.0 right now: Xbox Series S parity passes, but iOS is red—projected at 224 megabytes against Apple's 200-megabyte cellular OTA ceiling. Nintendo Switch VRAM is over its 3.2-gigabyte cap by 260 megabytes. And CertGate doesn't just say 'failed'—it deterministically ranks the exact offender tickets: `GAME-101` for uncompressed boss cinematics and `GAME-102` for volumetric fog shaders.
+  > Look at Patch 1.4.0 right now: Xbox Series S parity passes, but iOS crosses Apple's default 200-megabyte cellular OTA threshold at 224 megabytes. Even more importantly, look at Nintendo Switch: VRAM alone is 2,340 megabytes and RAM alone is 1,682 megabytes—both under their sub-pool limits. A naive checker would miss that. Because CertGate models real **Unified Memory** (`VRAM + RAM`) pools—3.2 gigabytes on Switch, 8 on Xbox Series S, 13.5 on PS5, 14 on Steam Deck—it catches the 4,022-megabyte combined overflow and ranks the exact offender tickets: `GAME-101` and `GAME-102`.
   >
-  > On individual tickets, engineers also see the **CertGate MCP Issue Panel**, where they can declare VRAM, RAM, OTA, and shader deltas directly—or simply tag live Jira issues with labels like `ota:+92mb` and `TRC-R4070:FAILED`."
+  > Engineers also see the **CertGate MCP Issue Panel** inside each ticket to log asset deltas—or feed measurements straight from CI or IDE coding agents."
 
 *(Quick 5-second flash of Tab 2: Issue Panel showing budget delta inputs & linked cert lozenges.)*
 
@@ -100,10 +100,10 @@
 ### [4:00 – 4:30] Architecture Proof & Closing *(Tech Quality + Presentation)*
 - **Visual:** Quick glance at terminal / slide showing:
   - `manifest.yml` (`rovo:mcp`, `rovo:agent`, `rovo:skill`, `action`, `jira:issuePanel`, `jira:projectPage`)
-  - `vitest run` (`27/27 passed`, including official `@forge/manifest` validation)
+  - `vitest run` (`28/28 passed`, including official `@forge/manifest` validation)
   - `forge deploy` output line: **`eligible for the Runs on Atlassian program`**
 - **Narration (~75 words):**
-  > "Under the hood, CertGate MCP is 100% **`Runs on Atlassian`** eligible: zero external network egress, zero `@forge/llm` token billing, pure deterministic TypeScript with canonical SHA-256 verification, live Jira Cloud JQL sync, and 27 automated unit and manifest-schema tests.
+  > "Under the hood, CertGate MCP is 100% **`Runs on Atlassian`** eligible: zero external network egress, zero `@forge/llm` token billing, pure deterministic TypeScript with real Unified Memory ceilings and canonical SHA-256 verification, live Jira Cloud JQL sync, and 28 automated unit and manifest-schema tests.
   >
   > One deterministic certification source of truth—shared simultaneously across Jira UI, Rovo Agents, and your IDE coding agents via Atlassian MCP. Build with context. Ship every platform with confidence. Thanks for watching!"
 
@@ -112,4 +112,4 @@
 ## Devpost Project Tagline & Summary Blurb (Copy-Ready)
 
 - **Tagline (<= 60 chars):** `Deterministic Game Cert (TRC/Lotcheck/OTA) Guard for Rovo MCP`
-- **Short Summary:** CertGate MCP prevents $50K+ console/mobile certification rejections (PS5 TRC, Xbox XR, Nintendo Lotcheck, iOS 200 MB OTA, Steam Deck Verified) by uniting a 100% deterministic TypeScript + SHA-256 Forge engine across Jira UI Kit, a native Rovo Agent & Skill, and external IDE coding agents via `rovo:mcp` + open-source `SKILL.md` — with zero external egress (`Runs on Atlassian` eligible).
+- **Short Summary:** CertGate MCP helps game studios prevent costly 2–4 week console certification rejections (PS5 TRC, Xbox XR, Nintendo Lotcheck, Steam Deck Verified) and iOS 200 MB cellular OTA conversion walls by uniting a 100% deterministic TypeScript + Unified Memory + SHA-256 Forge engine across Jira UI Kit, a native Rovo Agent & Skill, and external IDE coding agents via `rovo:mcp` + open-source `SKILL.md` — with zero external egress (`Runs on Atlassian` eligible).

@@ -13,8 +13,9 @@ coverage/
 .forge/
 *.log
 
-# Dual-SSOT local ledger (never commit)
+# Dual-SSOT local ledger & internal strategy notes (never commit)
 .ssot/
+docs/00_codegeist_2026_design_and_candidates.md
 
 # OS / IDE
 .DS_Store
