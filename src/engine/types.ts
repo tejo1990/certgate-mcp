@@ -179,6 +179,7 @@ export interface CertChecklistResult {
   projectKey: string;
   fixVersion: string;
   overallVerdict: 'CERT_PASS' | 'CERT_REJECT_RISK';
+  waiverChainValid: boolean;
   platforms: PlatformCertAudit[];
   blockingRules: CertRuleEvaluation[];
   auditDigest: string;

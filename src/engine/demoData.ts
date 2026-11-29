@@ -5,10 +5,10 @@ export const DEMO_FIX_VERSION = 'Patch 1.4.0';
 /**
  * Deterministic 1-click "Patch 1.4 Cert Failure Demo" dataset for 30-second judge testing.
  * Triggers:
- *  - iOS 200 MB default cellular OTA threshold breach (224 MB / 200 MB)
+ *  - iOS 200 MB default cellular OTA threshold breach (224 MB / 200 MB) + VRAM/Shader breaches
  *  - Nintendo Switch 3.2 GB Unified Memory (VRAM + RAM) breach (4,022 MB / 3,200 MB),
  *    even though individual VRAM (2,340/2,400) and RAM (1,682/2,048) stay under sub-pool caps
- *  - PS5 TRC-R4070 QA failure + Lotcheck LOT-002 missing evidence + Steam Deck SDV-001 in-progress
+ *  - PS5-SAVE-01 QA failure + NSW-SAVE-02 missing evidence + IOS-OTA-200 failure + SDV-001 in-progress
  *  - Localization placeholder mismatch (de), unbalanced TMP tag (ja), and hard-cap UI overflow (de)
  */
 export function buildPatch14DemoSeed(
@@ -59,8 +59,8 @@ export function buildPatch14DemoSeed(
         packageSizeDeltaMb: 2,
         shaderVariantDelta: 0,
         certRuleEvidence: {
-          'TRC-R4070': 'FAILED',
-          'LOT-002': 'MISSING',
+          'PS5-SAVE-01': 'FAILED',
+          'NSW-SAVE-02': 'MISSING',
           'SDV-001': 'IN_PROGRESS'
         },
         updatedAt: timestampIso
@@ -88,23 +88,23 @@ export function buildPatch14DemoSeed(
     ],
     evidence: [
       {
-        ruleId: 'TRC-R4070',
+        ruleId: 'PS5-SAVE-01',
         status: 'FAILED',
         jiraIssueKeys: [`${key}-103`],
         notes: 'Corrupted save file caused freeze on PS5 title transition.'
       },
       {
-        ruleId: 'TRC-R4055',
+        ruleId: 'PS5-CTRL-02',
         status: 'VERIFIED',
         jiraIssueKeys: [`${key}-90`]
       },
       {
-        ruleId: 'TRC-R4023',
+        ruleId: 'PS5-SUSP-03',
         status: 'VERIFIED',
         jiraIssueKeys: [`${key}-91`]
       },
       {
-        ruleId: 'TRC-R4098',
+        ruleId: 'PS5-NET-04',
         status: 'VERIFIED',
         jiraIssueKeys: [`${key}-92`]
       },
@@ -112,43 +112,43 @@ export function buildPatch14DemoSeed(
         ruleId: 'XR-045',
         status: 'VERIFIED',
         jiraIssueKeys: [`${key}-93`],
-        confluenceSignoffUrl: 'https://studio.atlassian.net/wiki/spaces/CERT/pages/1001/XR-045-Soak'
+        confluenceSignoffUrl: 'https://studio.atlassian.net/wiki/spaces/CERT/pages/1001/XR-045-Privileges'
       },
       {
-        ruleId: 'XR-012',
+        ruleId: 'XR-046',
         status: 'VERIFIED',
         jiraIssueKeys: [`${key}-94`]
       },
       {
-        ruleId: 'XR-015',
+        ruleId: 'XR-055',
         status: 'VERIFIED',
         jiraIssueKeys: [`${key}-95`]
       },
       {
-        ruleId: 'XR-055',
+        ruleId: 'XR-074',
         status: 'VERIFIED',
         jiraIssueKeys: [`${key}-96`]
       },
       {
-        ruleId: 'LOT-001',
+        ruleId: 'NSW-SLEEP-01',
         status: 'VERIFIED',
         jiraIssueKeys: [`${key}-97`]
       },
       {
-        ruleId: 'LOT-002',
+        ruleId: 'NSW-SAVE-02',
         status: 'MISSING',
         jiraIssueKeys: []
       },
       {
-        ruleId: 'LOT-003',
+        ruleId: 'NSW-CTRL-03',
         status: 'VERIFIED',
         jiraIssueKeys: [`${key}-98`]
       },
       {
-        ruleId: 'LOT-004',
+        ruleId: 'NSW-LEGAL-04',
         status: 'VERIFIED',
         jiraIssueKeys: [`${key}-99`],
-        confluenceSignoffUrl: 'https://studio.atlassian.net/wiki/spaces/CERT/pages/1002/LOT-004-Legal'
+        confluenceSignoffUrl: 'https://studio.atlassian.net/wiki/spaces/CERT/pages/1002/NSW-LEGAL-04'
       },
       {
         ruleId: 'IOS-OTA-200',

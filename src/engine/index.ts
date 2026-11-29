@@ -1,5 +1,6 @@
 export * from './types';
 export * from './digest';
+export * from './certRules';
 export * from './budgets';
 export * from './certChecklist';
 export * from './localization';

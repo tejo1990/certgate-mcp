@@ -1,4 +1,4 @@
-import { CERT_RULE_BY_ID } from './certChecklist';
+import { CERT_RULE_BY_ID } from './certRules';
 import { sha256Canonical } from './digest';
 import type { CertWaiverRecord } from './types';
 

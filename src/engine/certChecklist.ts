@@ -1,225 +1,17 @@
 import { normalizePlatforms } from './budgets';
+import { CERT_RULE_BY_ID, CERT_RULE_MATRIX, getRulesForPlatform } from './certRules';
 import { sha256Canonical } from './digest';
 import type {
   CertChecklistInput,
   CertChecklistResult,
   CertEvidenceLink,
-  CertRuleDefinition,
   CertRuleEvaluation,
   CertWaiverRecord,
-  PlatformCertAudit,
-  PlatformId
+  PlatformCertAudit
 } from './types';
+import { verifyWaiverChain } from './waivers';
 
-export const CERT_RULE_MATRIX: readonly CertRuleDefinition[] = [
-  // Sony PlayStation 5 TRC
-  {
-    ruleId: 'TRC-R4070',
-    platform: 'PS5',
-    authority: 'SONY_TRC',
-    title: 'Save Data Corruption Recovery',
-    requirement:
-      'Detect corrupted save files cleanly, notify user without crashing/hanging, and offer safe recovery.',
-    requiresConfluenceSignoff: true,
-    severity: 'MANDATORY'
-  },
-  {
-    ruleId: 'TRC-R4055',
-    platform: 'PS5',
-    authority: 'SONY_TRC',
-    title: 'DualSense Disconnect & Reconnect Handling',
-    requirement:
-      'Pause active gameplay immediately on controller disconnection and resume cleanly upon reconnection.',
-    requiresConfluenceSignoff: false,
-    severity: 'MANDATORY'
-  },
-  {
-    ruleId: 'TRC-R4023',
-    platform: 'PS5',
-    authority: 'SONY_TRC',
-    title: 'Rest Mode / Suspend-Resume Stability',
-    requirement:
-      'Survive OS Rest Mode suspend/resume cycles without audio desync, network deadlock, or crash.',
-    requiresConfluenceSignoff: false,
-    severity: 'MANDATORY'
-  },
-  {
-    ruleId: 'TRC-R4098',
-    platform: 'PS5',
-    authority: 'SONY_TRC',
-    title: 'Network Drop Graceful Recovery',
-    requirement:
-      'Handle mid-session LAN/PSN disconnection with clear user messaging and return to safe title state.',
-    requiresConfluenceSignoff: false,
-    severity: 'MANDATORY'
-  },
-
-  // Microsoft Xbox Series S|X XR
-  {
-    ruleId: 'XR-045',
-    platform: 'XBOX_SERIES',
-    authority: 'XBOX_XR',
-    title: 'Series S|X Memory Parity & Soak Stability',
-    requirement:
-      'Zero OOM crashes or unhandled exceptions across Series S and Series X during certification soak.',
-    requiresConfluenceSignoff: true,
-    severity: 'MANDATORY'
-  },
-  {
-    ruleId: 'XR-012',
-    platform: 'XBOX_SERIES',
-    authority: 'XBOX_XR',
-    title: 'Active Profile Sign-Out & Controller Pairing Loss',
-    requirement:
-      'Handle active Xbox profile sign-out or controller unpairing gracefully without save loss.',
-    requiresConfluenceSignoff: false,
-    severity: 'MANDATORY'
-  },
-  {
-    ruleId: 'XR-015',
-    platform: 'XBOX_SERIES',
-    authority: 'XBOX_XR',
-    title: 'Quick Resume / PLM Lifecycle Compliance',
-    requirement:
-      'Maintain deterministic audio, save handles, and online session recovery after Quick Resume.',
-    requiresConfluenceSignoff: false,
-    severity: 'MANDATORY'
-  },
-  {
-    ruleId: 'XR-055',
-    platform: 'XBOX_SERIES',
-    authority: 'XBOX_XR',
-    title: 'Offline / Live Disconnect Handling',
-    requirement:
-      'Transition cleanly on Xbox Network drop with compliant user messaging and zero softlocks.',
-    requiresConfluenceSignoff: false,
-    severity: 'MANDATORY'
-  },
-
-  // Nintendo Switch Lotcheck
-  {
-    ruleId: 'LOT-001',
-    platform: 'SWITCH',
-    authority: 'NINTENDO_LOTCHECK',
-    title: 'Sleep Mode & Dock/Handheld Transition',
-    requirement:
-      'Seamless resolution scaling and zero crash across repeated Dock/Handheld switches and Sleep wakeups.',
-    requiresConfluenceSignoff: false,
-    severity: 'MANDATORY'
-  },
-  {
-    ruleId: 'LOT-002',
-    platform: 'SWITCH',
-    authority: 'NINTENDO_LOTCHECK',
-    title: 'Atomic Save Commit & Power-Loss Warning',
-    requirement:
-      'All save commits use atomic fs::Commit calls and display compliant save-icon warnings.',
-    requiresConfluenceSignoff: true,
-    severity: 'MANDATORY'
-  },
-  {
-    ruleId: 'LOT-003',
-    platform: 'SWITCH',
-    authority: 'NINTENDO_LOTCHECK',
-    title: 'Controller Applet on Joy-Con Disconnect',
-    requirement:
-      'Invoke native Controller Support Applet when active Joy-Con or Pro Controller detaches.',
-    requiresConfluenceSignoff: false,
-    severity: 'MANDATORY'
-  },
-  {
-    ruleId: 'LOT-004',
-    platform: 'SWITCH',
-    authority: 'NINTENDO_LOTCHECK',
-    title: 'Age Rating, Legal & Nintendo Terminology',
-    requirement:
-      'Verified age-rating metadata, EULA accessibility, and strict Nintendo hardware terminology compliance.',
-    requiresConfluenceSignoff: true,
-    severity: 'MANDATORY'
-  },
-
-  // Apple iOS App Store
-  {
-    ruleId: 'IOS-OTA-200',
-    platform: 'IOS',
-    authority: 'APPLE_IOS',
-    title: '200 MB Default Cellular OTA Threshold',
-    requirement:
-      "Keep App Store binary + initial bundle within Apple's default 200 MB cellular download prompt threshold ('Ask If Over 200 MB') to prevent mobile UA install drop-off.",
-    requiresConfluenceSignoff: false,
-    severity: 'MANDATORY'
-  },
-  {
-    ruleId: 'IOS-ATT-EULA',
-    platform: 'IOS',
-    authority: 'APPLE_IOS',
-    title: 'Privacy Manifest, ATT & Account Deletion',
-    requirement:
-      'PrivacyInfo.xcprivacy manifest, App Tracking Transparency prompt, EULA, and in-app account deletion verified.',
-    requiresConfluenceSignoff: true,
-    severity: 'MANDATORY'
-  },
-  {
-    ruleId: 'IOS-BG-001',
-    platform: 'IOS',
-    authority: 'APPLE_IOS',
-    title: 'Background Interruption & Audio Session Recovery',
-    requirement:
-      'Survive incoming call, lock-screen, and background suspension without AVAudioSession lockup.',
-    requiresConfluenceSignoff: false,
-    severity: 'MANDATORY'
-  },
-
-  // Valve Steam Deck Verified
-  {
-    ruleId: 'SDV-001',
-    platform: 'STEAM_DECK',
-    authority: 'VALVE_STEAM_DECK',
-    title: 'Controller Glyph Parity',
-    requirement:
-      'Display native Steam Deck controller glyphs throughout gameplay with zero stray mouse/keyboard prompts.',
-    requiresConfluenceSignoff: false,
-    severity: 'MANDATORY'
-  },
-  {
-    ruleId: 'SDV-002',
-    platform: 'STEAM_DECK',
-    authority: 'VALVE_STEAM_DECK',
-    title: '1280x800 Legible UI Typography',
-    requirement:
-      'All in-game UI text remains legible (>= 12px / 9pt equivalent) at 1280x800 handheld resolution.',
-    requiresConfluenceSignoff: false,
-    severity: 'MANDATORY'
-  },
-  {
-    ruleId: 'SDV-003',
-    platform: 'STEAM_DECK',
-    authority: 'VALVE_STEAM_DECK',
-    title: 'Zero-Launcher Default Graphics Preset',
-    requirement:
-      'Launches directly into playable default graphics configuration without external mouse-only launchers.',
-    requiresConfluenceSignoff: false,
-    severity: 'MANDATORY'
-  },
-  {
-    ruleId: 'SDV-004',
-    platform: 'STEAM_DECK',
-    authority: 'VALVE_STEAM_DECK',
-    title: 'SteamOS Suspend-Resume Integrity',
-    requirement:
-      'Recovers cleanly from SteamOS power-button suspend/resume without audio crackle or shader freeze.',
-    requiresConfluenceSignoff: false,
-    severity: 'MANDATORY'
-  }
-];
-
-export const CERT_RULE_BY_ID: ReadonlyMap<string, CertRuleDefinition> = new Map(
-  CERT_RULE_MATRIX.map((rule) => [rule.ruleId, rule])
-);
-
-export function getRulesForPlatform(platform: PlatformId): CertRuleDefinition[] {
-  return CERT_RULE_MATRIX.filter((rule) => rule.platform === platform);
-}
+export { CERT_RULE_BY_ID, CERT_RULE_MATRIX, getRulesForPlatform };
 
 function isWaiverActive(waiver: CertWaiverRecord, evaluatedAtMs: number): boolean {
   if (!waiver.expiresAt) return true;
@@ -231,7 +23,8 @@ function isWaiverActive(waiver: CertWaiverRecord, evaluatedAtMs: number): boolea
 function hasValidConfluenceUrl(url: string | undefined): boolean {
   if (!url) return false;
   const trimmed = url.trim();
-  return /^https:\/\/[^\s]+/i.test(trimmed);
+  return /^https:\/\/[^/\s]+\.atlassian\.net\/wiki\/[^\s]+$/i.test(trimmed) ||
+    /^https:\/\/[^\s]+\/wiki\/[^\s]+$/i.test(trimmed);
 }
 
 export function evaluatePlatformCertChecklist(
@@ -246,14 +39,19 @@ export function evaluatePlatformCertChecklist(
     evidenceByRule.set(item.ruleId.trim().toUpperCase(), item);
   }
 
+  // Fail-closed security invariant: if the SHA-256 waiver chain is tampered, reject ALL waivers.
+  const waivers = input.waivers ?? [];
+  const chainVerification = verifyWaiverChain(waivers);
   const activeWaiverByRule = new Map<string, CertWaiverRecord>();
-  for (const waiver of input.waivers ?? []) {
-    if (
-      waiver.projectKey === input.projectKey &&
-      waiver.fixVersion === input.fixVersion &&
-      isWaiverActive(waiver, safeEvaluatedAtMs)
-    ) {
-      activeWaiverByRule.set(waiver.ruleId.trim().toUpperCase(), waiver);
+  if (chainVerification.valid) {
+    for (const waiver of waivers) {
+      if (
+        waiver.projectKey === input.projectKey &&
+        waiver.fixVersion === input.fixVersion &&
+        isWaiverActive(waiver, safeEvaluatedAtMs)
+      ) {
+        activeWaiverByRule.set(waiver.ruleId.trim().toUpperCase(), waiver);
+      }
     }
   }
 
@@ -293,7 +91,7 @@ export function evaluatePlatformCertChecklist(
               title: rule.title,
               state: 'BLOCKED_MISSING_SIGNOFF',
               linkedIssueKeys,
-              remediation: `Attach a signed Confluence QA/Legal sign-off URL for ${rule.ruleId} (${rule.title}) or log an executive waiver.`
+              remediation: `Attach a signed Confluence wiki URL (https://<site>/wiki/...) for ${rule.ruleId} (${rule.title}) or log an executive waiver.`
             };
           }
         } else {
@@ -370,7 +168,7 @@ export function evaluatePlatformCertChecklist(
 
     platformAudits.push({
       platform,
-      verdict: blockedRules === 0 ? 'CERT_PASS' : 'CERT_REJECT_RISK',
+      verdict: blockedRules === 0 && chainVerification.valid ? 'CERT_PASS' : 'CERT_REJECT_RISK',
       totalRules: evaluations.length,
       passedRules,
       waivedRules,
@@ -381,12 +179,13 @@ export function evaluatePlatformCertChecklist(
   }
 
   const overallVerdict: 'CERT_PASS' | 'CERT_REJECT_RISK' =
-    blockingRules.length === 0 ? 'CERT_PASS' : 'CERT_REJECT_RISK';
+    blockingRules.length === 0 && chainVerification.valid ? 'CERT_PASS' : 'CERT_REJECT_RISK';
 
   const payloadWithoutDigest = {
     projectKey: input.projectKey,
     fixVersion: input.fixVersion,
     overallVerdict,
+    waiverChainValid: chainVerification.valid,
     platforms: platformAudits,
     blockingRules
   };

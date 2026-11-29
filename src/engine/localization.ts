@@ -37,7 +37,10 @@ export function extractPlaceholders(text: string): string[] {
     tokens.push(`{${match[1]}}`);
   }
 
-  const printfRegex = /%(?:\d+\$)?[-+#0 ]*(?:\d+|\*)?(?:\.(?:\d+|\*))?(?:hh|h|ll|l|z|t)?[diuoxXfFeEgGaAcsp]/g;
+  // Do NOT include space (' ') in printf flags; otherwise ordinary English percentages like
+  // "+20% damage" or "100% critical" falsely match "% d" / "% c".
+  const printfRegex =
+    /%(?:\d+\$)?[-+#0]*(?:\d+|\*)?(?:\.(?:\d+|\*))?(?:hh|h|ll|l|z|t)?[diuoxXfFeEgGaAcsp]/g;
   while ((match = printfRegex.exec(sanitized)) !== null) {
     tokens.push(match[0]);
   }

@@ -259,19 +259,18 @@ export function auditMilestoneBudgets(
       ? 'CERT_WARN'
       : 'CERT_PASS';
 
-  const topOffenderSummary = [...matchingTickets]
+  const offenderScore = (t: TicketBudgetEntry): number =>
+    Math.max(0, t.vramDeltaMb) +
+    Math.max(0, t.ramDeltaMb) +
+    Math.max(0, t.packageSizeDeltaMb) * 5 +
+    Math.max(0, t.shaderVariantDelta) * 0.05;
+
+  // Exclude pure optimization tickets (score <= 0) from Top Offender Tickets
+  const topOffenderSummary = matchingTickets
+    .filter((t) => offenderScore(t) > 0)
     .sort((a, b) => {
-      const scoreA =
-        Math.max(0, a.vramDeltaMb) +
-        Math.max(0, a.ramDeltaMb) +
-        Math.max(0, a.packageSizeDeltaMb) * 5 +
-        Math.max(0, a.shaderVariantDelta) * 0.05;
-      const scoreB =
-        Math.max(0, b.vramDeltaMb) +
-        Math.max(0, b.ramDeltaMb) +
-        Math.max(0, b.packageSizeDeltaMb) * 5 +
-        Math.max(0, b.shaderVariantDelta) * 0.05;
-      if (scoreB !== scoreA) return scoreB - scoreA;
+      const scoreDiff = offenderScore(b) - offenderScore(a);
+      if (scoreDiff !== 0) return scoreDiff;
       return a.issueKey.localeCompare(b.issueKey);
     })
     .slice(0, 5)

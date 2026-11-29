@@ -1,4 +1,4 @@
-import { CERT_RULE_BY_ID } from './certChecklist';
+import { CERT_RULE_BY_ID } from './certRules';
 import type {
   CertEvidenceLink,
   CertEvidenceStatus,
@@ -26,15 +26,25 @@ export interface JiraRawIssue {
 
 export interface JiraSyncMeta {
   mode: 'LIVE_FIX_VERSION' | 'LIVE_PROJECT_FALLBACK' | 'KVS_FALLBACK';
+  authContext?: 'asUser' | 'asApp_fallback' | 'none';
   liveIssueCount: number;
   mergedTicketCount: number;
   mergedRuleEvidenceCount: number;
   warning?: string;
 }
 
+export interface ParsedMetricDeltas {
+  vramDeltaMb: number | null;
+  ramDeltaMb: number | null;
+  packageSizeDeltaMb: number | null;
+  shaderVariantDelta: number | null;
+}
+
 export interface ParsedJiraIssueData {
   ticket: TicketBudgetEntry;
+  parsedMetrics: ParsedMetricDeltas;
   hasExplicitBudgetTags: boolean;
+  declaredFixVersions: string[];
   ruleEvidence: Array<{
     ruleId: string;
     status: CertEvidenceStatus;
@@ -224,10 +234,11 @@ export function parseJiraIssue(
   const adf = extractAdfContent(issue.fields?.description);
   const combinedText = `${summary}\n${adf.text}`;
 
-  const matchingVersion = (issue.fields?.fixVersions ?? []).find(
-    (v) => v?.name?.trim() === activeFixVersion
-  );
-  const fixVersion = matchingVersion?.name?.trim() || activeFixVersion;
+  const declaredFixVersions = (issue.fields?.fixVersions ?? [])
+    .map((v) => v?.name?.trim())
+    .filter((name): name is string => Boolean(name));
+  const matchingVersion = declaredFixVersions.find((name) => name === activeFixVersion);
+  const fixVersion = matchingVersion || activeFixVersion;
 
   // Deterministic priority: explicit Jira label > description/summary key-value tag
   const vramFromLabel = extractMetricFromLabels(labels, ['vram']);
@@ -242,6 +253,13 @@ export function parseJiraIssue(
   const shaderVal =
     shaderFromLabel ?? extractMetricFromText(combinedText, ['shader', 'shaders', 'shader variants']);
 
+  const parsedMetrics: ParsedMetricDeltas = {
+    vramDeltaMb: vramVal,
+    ramDeltaMb: ramVal,
+    packageSizeDeltaMb: otaVal,
+    shaderVariantDelta: shaderVal
+  };
+
   const hasExplicitBudgetTags =
     vramVal !== null || ramVal !== null || otaVal !== null || shaderVal !== null;
 
@@ -251,8 +269,9 @@ export function parseJiraIssue(
 
   const ruleStatusMap = new Map<string, CertEvidenceStatus>();
 
-  // 1) Scan labels first (supports explicit `TRC-R4070:FAILED` or bare `TRC-R4070`)
-  const labelRuleRegex = /^((?:TRC-R\d+|XR-\d+|LOT-\d+|IOS-[A-Z0-9-]+|SDV-\d+))(?:[:=_]([A-Za-z_]+))?$/i;
+  // 1) Scan labels first (supports explicit `PS5-SAVE-01:FAILED`, `XR-045:VERIFIED`, or bare IDs)
+  const labelRuleRegex =
+    /^((?:PS5-[A-Z]+-\d+|NSW-[A-Z]+-\d+|XR-\d+|IOS-[A-Z0-9-]+|SDV-\d+))(?:[:=_]([A-Za-z_]+))?$/i;
   for (const label of labels) {
     const match = labelRuleRegex.exec(label.trim());
     if (!match?.[1]) continue;
@@ -263,7 +282,8 @@ export function parseJiraIssue(
   }
 
   // 2) Scan summary/description for any known rule IDs not already set by label
-  const textRuleRegex = /\b(TRC-R\d+|XR-\d+|LOT-\d+|IOS-[A-Z0-9-]+|SDV-\d+)(?:\s*[:=]\s*(VERIFIED|PASS|PASSED|FAILED|FAIL|IN_PROGRESS|MISSING))?\b/gi;
+  const textRuleRegex =
+    /\b(PS5-[A-Z]+-\d+|NSW-[A-Z]+-\d+|XR-\d+|IOS-[A-Z0-9-]+|SDV-\d+)(?:\s*[:=]\s*(VERIFIED|PASS|PASSED|DONE|FAILED|FAIL|REJECTED|BLOCKED|IN_PROGRESS|WIP|TESTING|MISSING|TODO))?\b/gi;
   let textMatch: RegExpExecArray | null;
   while ((textMatch = textRuleRegex.exec(combinedText)) !== null) {
     const ruleId = (textMatch[1] ?? '').toUpperCase();
@@ -306,7 +326,9 @@ export function parseJiraIssue(
 
   return {
     ticket,
+    parsedMetrics,
     hasExplicitBudgetTags,
+    declaredFixVersions,
     ruleEvidence
   };
 }
@@ -338,10 +360,19 @@ export function mergeJiraIssuesIntoState(params: {
   liveIssues: readonly JiraRawIssue[];
   fixVersion: string;
   mode: JiraSyncMeta['mode'];
+  authContext?: JiraSyncMeta['authContext'];
   warning?: string;
   filterUntaggedLiveIssues?: boolean;
 }): { state: CertGateProjectState; syncMeta: JiraSyncMeta } {
-  const { kvsState, liveIssues, fixVersion, mode, warning, filterUntaggedLiveIssues } = params;
+  const {
+    kvsState,
+    liveIssues,
+    fixVersion,
+    mode,
+    authContext,
+    warning,
+    filterUntaggedLiveIssues
+  } = params;
 
   const ticketMap = new Map<string, TicketBudgetEntry>();
   for (const kvsTicket of kvsState.tickets) {
@@ -370,28 +401,34 @@ export function mergeJiraIssuesIntoState(params: {
     const hasRelevantSignal = parsed.hasExplicitBudgetTags || parsed.ruleEvidence.length > 0;
     const existsInKvs = ticketMap.has(parsed.ticket.issueKey);
 
+    // Prevent cross-version contamination in project-fallback mode:
+    // if a Jira issue explicitly specifies Fix Versions and none match activeFixVersion, skip it.
+    if (
+      filterUntaggedLiveIssues &&
+      parsed.declaredFixVersions.length > 0 &&
+      !parsed.declaredFixVersions.includes(fixVersion)
+    ) {
+      continue;
+    }
+
     if (filterUntaggedLiveIssues && !hasRelevantSignal && !existsInKvs) {
       continue;
     }
 
     syncedIssueCount += 1;
 
+    // Per-metric deterministic merge: only overwrite individual budget fields explicitly tagged
+    // in Jira, preserving manual Issue Panel KVS overrides for all untagged metrics.
     const existing = ticketMap.get(parsed.ticket.issueKey);
     if (existing) {
       ticketMap.set(parsed.ticket.issueKey, {
         ...existing,
         summary: parsed.ticket.summary,
         fixVersion: parsed.ticket.fixVersion,
-        vramDeltaMb: parsed.hasExplicitBudgetTags
-          ? parsed.ticket.vramDeltaMb
-          : existing.vramDeltaMb,
-        ramDeltaMb: parsed.hasExplicitBudgetTags ? parsed.ticket.ramDeltaMb : existing.ramDeltaMb,
-        packageSizeDeltaMb: parsed.hasExplicitBudgetTags
-          ? parsed.ticket.packageSizeDeltaMb
-          : existing.packageSizeDeltaMb,
-        shaderVariantDelta: parsed.hasExplicitBudgetTags
-          ? parsed.ticket.shaderVariantDelta
-          : existing.shaderVariantDelta,
+        vramDeltaMb: parsed.parsedMetrics.vramDeltaMb ?? existing.vramDeltaMb,
+        ramDeltaMb: parsed.parsedMetrics.ramDeltaMb ?? existing.ramDeltaMb,
+        packageSizeDeltaMb: parsed.parsedMetrics.packageSizeDeltaMb ?? existing.packageSizeDeltaMb,
+        shaderVariantDelta: parsed.parsedMetrics.shaderVariantDelta ?? existing.shaderVariantDelta,
         targetPlatforms: parsed.ticket.targetPlatforms ?? existing.targetPlatforms,
         certRuleEvidence: {
           ...(existing.certRuleEvidence ?? {}),
@@ -459,6 +496,7 @@ export function mergeJiraIssuesIntoState(params: {
     },
     syncMeta: {
       mode,
+      authContext,
       liveIssueCount: syncedIssueCount,
       mergedTicketCount: mergedTickets.length,
       mergedRuleEvidenceCount: mergedEvidence.length,
