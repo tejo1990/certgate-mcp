@@ -17,13 +17,13 @@ CertGate MCP brings deterministic certification gating directly into **Jira Clou
    - Aggregates per-ticket `vramDeltaMb`, `ramDeltaMb`, `packageSizeDeltaMb`, and `shaderVariantDelta` across a Jira Fix Version (merging live Jira Cloud issues with Forge KVS).
    - Enforces **combined Unified Memory (`VRAM + RAM`) ceilings** for shared-pool hardware (**PS5 `13,500 MB`**, **Xbox Series S parity `8,000 MB`**, **Switch `3,200 MB`**, **Steam Deck `14,000 MB`**) alongside conservative VRAM/RAM sub-pool caps and Apple's **default `200 MB` cellular OTA prompt threshold**, ranking `topOffenders` tickets.
 2. **Platform Certification Rule Matrix (`evaluate-platform-cert-checklist`)**
-   - Evaluates 19 mandatory gates across **PS5 TRC**, **Xbox XR**, **Nintendo Lotcheck**, **iOS App Store**, and **Steam Deck Verified** against linked Jira QA evidence, Confluence sign-off URLs, and non-expired waivers.
+   - Evaluates 19 mandatory gates combining **official public Microsoft Learn Xbox GDK XR IDs (`XR-045`, `XR-046`, `XR-055`, `XR-074`)**, **Valve Steam Deck Verified (`SDV-001`–`004`)**, **Apple iOS (`IOS-*`)**, and **explicit NDA-safe Studio Compliance Templates** for Sony PS5 (`PS5-SAVE-01`–`04`) and Nintendo Switch (`NSW-SLEEP-01`–`04`)—ensuring confidential NDA rule packs stay inside tenant-isolated Forge KVS with zero external egress.
 3. **Localization Placeholder & UI Overflow Guard (`validate-localization-safety`)**
-   - Validates `{0}`, `{name}`, `%s`, `%d`, `%1$s` placeholder multiset parity (ignoring `%%`), `\n` / `<br>` newline parity, balanced rich-text markup (`<color>...</color>`, `<b>...</b>`), hard `maxChars` ceilings, and `de`/`ru` `1.35x` UI expansion ratios.
+   - Validates `{0}`, `{name}`, `%s`, `%d`, `%1$s` placeholder multiset parity (ignoring `%%` and ordinary English percentages like `"+20% damage"`), `\n` / `<br>` newline parity, balanced rich-text markup (`<color>...</color>`, `<b>...</b>`), hard `maxChars` ceilings, and `de`/`ru` `1.35x` UI expansion ratios.
 4. **Immutable SHA-256 Waiver Hash Chain (`log-cert-waiver` & 1-Click UI Signing)**
-   - Records executive producer exceptions in Forge KVS chained via `sha256(previousHash + canonicalPayload)` directly from Jira's `CertGate Readiness` page or Rovo/MCP and verifies tamper resistance on every audit.
+   - Binds approver attribution strictly to the authenticated Forge invocation `context.accountId`, chains records via `sha256(previousHash + canonicalPayload)` directly from Jira's `CertGate Readiness` page or Rovo/MCP, and enforces fail-closed tamper rejection on every audit.
 5. **Live Jira Cloud REST v3 Sync (`POST /rest/api/3/search/jql`)**
-   - Reads live Jira issues via `asApp().requestJira` with `nextPageToken` pagination, extracting budget labels (`vram:+160mb`, `ota:+92mb`), cert tags (`TRC-R4070:FAILED`, `LOT-002`), and Confluence sign-off URLs from Jira ADF descriptions with fail-closed KVS fallback.
+   - Reads live Jira issues via `api.asUser().requestJira` first (enforcing caller browse permissions, falling back to `api.asApp()` strictly outside user sessions) with `nextPageToken` pagination, per-metric label/ADF parsing (`vram:+160mb`, `ota:+92mb`), cert tags (`PS5-SAVE-01:FAILED`, `XR-045`, `NSW-SAVE-02`), and Confluence sign-off URLs with fail-closed KVS fallback.
 
 ## Documentation & Submission Assets
 
@@ -35,7 +35,7 @@ CertGate MCP brings deterministic certification gating directly into **Jira Clou
 ## Project Structure
 
 ```text
-├── manifest.yml                             # app.rovo, rovo:mcp, rovo:agent, rovo:skill, action, jira:issuePanel, jira:projectPage
+├── manifest.yml                             # rovo:mcp, rovo:agent, rovo:skill, action, jira:issuePanel, jira:projectPage (app.rovo staged for CLI schema rollout)
 ├── SKILL.md                                 # Open-source IDE Agent Skill (Claude Code / Cursor / Codex / Antigravity)
 ├── skills/certgate-release-guard/
 │   ├── SKILL.md                             # Forge rovo:skill instruction manifest

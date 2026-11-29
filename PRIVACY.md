@@ -11,7 +11,7 @@ CertGate MCP is built 100% on **Atlassian Forge** (`Runs on Atlassian` eligible)
 
 - **Zero external servers:** CertGate MCP declares **no external egress domains** in `manifest.yml` and makes **zero outbound HTTP calls** outside Atlassian Cloud.
 - **Zero third-party LLM transmission:** CertGate MCP does **not** call `@forge/llm`, OpenAI, Anthropic, or any external AI endpoint from its Forge backend. All budget aggregation, certification rule evaluation, localization placeholder validation, and SHA-256 hash chaining execute deterministically in TypeScript inside Atlassian Forge.
-- **Native Rovo & Managed MCP:** When invoked via Rovo Chat (`rovo:agent` / `rovo:skill`) or Atlassian Managed MCP (`rovo:mcp`), authentication and data access are governed strictly by Atlassian Cloud OAuth 2.1 and the user's existing Atlassian permissions.
+- **Native Rovo, Managed MCP & User Permission Enforcement:** When invoked via Jira UI, Rovo Chat (`rovo:agent` / `rovo:skill`), or Atlassian Managed MCP (`rovo:mcp`), authentication is governed by Atlassian Cloud OAuth 2.1. Live Jira JQL reads (`POST /rest/api/3/search/jql`) invoke **`api.asUser().requestJira` first** so Jira Cloud strictly enforces the calling user's browse permissions (falling back to `api.asApp()` only when invoked outside a user-session context, never to bypass HTTP `401/403` permission denials). Waiver attribution binds `approverAccountId` strictly to the authenticated Forge invocation `context.accountId`.
 
 ## 2. Data Accessed & Permissions
 
@@ -19,7 +19,7 @@ CertGate MCP requests only the minimum Forge scopes required to operate:
 
 | Scope | Purpose |
 | :--- | :--- |
-| `read:jira-work` | Read-only JQL query (`POST /rest/api/3/search/jql`) for issue keys, summaries, labels, status categories, Fix Versions, and description budget/certification tags in the active Jira project. |
+| `read:jira-work` | Read-only JQL query (`POST /rest/api/3/search/jql` via `asUser()` first) for issue keys, summaries, labels, status categories, Fix Versions, and description budget/certification tags in the active Jira project. |
 | `storage:app` | Persist per-project milestone budgets, certification evidence metadata, optional localization audit samples, and the SHA-256 waiver chain inside Atlassian-hosted Forge KVS. |
 
 CertGate MCP does **not** write to or mutate Jira issues, does **not** access attachments, and does **not** read user email addresses or passwords.
@@ -29,7 +29,7 @@ CertGate MCP does **not** write to or mutate Jira issues, does **not** access at
 All application state is stored exclusively inside Atlassian's tenant-isolated Forge Key-Value Store (`@forge/kvs`):
 
 - Jira project key, Fix Version label, and numeric hardware/OTA budget deltas (`vramDeltaMb`, `ramDeltaMb`, `packageSizeDeltaMb`, `shaderVariantDelta`)
-- Platform certification rule statuses (`TRC-*`, `XR-*`, `LOT-*`, `IOS-*`, `SDV-*`), linked Jira issue keys, and Confluence sign-off URLs
+- Platform certification rule statuses (`PS5-*`, `XR-*`, `NSW-*`, `IOS-*`, `SDV-*`), linked Jira issue keys, and Confluence sign-off URLs
 - Optional localization key/string pairs submitted for placeholder and UI overflow checks
 - Certification waiver audit records containing the approving Atlassian `accountId`, timestamp, written rationale, optional expiry timestamp, and chained SHA-256 hashes
 

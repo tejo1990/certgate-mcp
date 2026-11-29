@@ -1,17 +1,20 @@
 # External IDE MCP Setup Guide — CertGate MCP (`rovo:mcp` + `SKILL.md`)
 
-Connect **Claude Code**, **Cursor**, **Codex**, or **Antigravity** directly to your Jira Cloud instance running **CertGate MCP** via **Atlassian Managed Rovo MCP Server (v2)** — zero local proxy servers, zero API tokens hardcoded in config files, and full OAuth 2.1 user-permission enforcement.
+Connect **Claude Code**, **Cursor**, **Codex**, or **Antigravity** directly to your Jira Cloud instance running **CertGate MCP** via **Atlassian Managed Rovo MCP Server (v2)** — zero local proxy servers, zero API tokens hardcoded in config files, and OAuth 2.1 user-permission enforcement (`api.asUser().requestJira` first).
 
 ---
 
-## 1. Prerequisites
+## 1. Prerequisites & Mandatory Admin Toggle
 
 1. **CertGate MCP installed on a Jira Cloud site with Rovo enabled**
-   - Demo site example: `https://one-atlas-idmf.atlassian.net`
-   - Installed via `forge deploy && forge install --demo-site -p jira` (or via Developer Console sharing link).
-2. **Atlassian Managed MCP Endpoint**
+   - Install via the Developer Console sharing link, or on your 90-day demo site via `forge deploy && forge install --demo-site -p jira`.
+2. **MANDATORY — Enable External MCP Tool Exposure in Atlassian Admin**
+   - Custom Forge `rovo:mcp` tools are **disabled for external MCP clients by default**.
+   - As a site administrator, open **Atlassian Administration (`admin.atlassian.com`) → Apps → Sites → `<your-site>.atlassian.net` → Connected apps → CertGate MCP → Details** and toggle **Enable tools ("Expose tools to MCP-compatible apps")**.
+3. **Atlassian Managed MCP Endpoints**
    - Standard progressive-discovery endpoint: `https://mcp.atlassian.com/v2/mcp`
-   - Full tool-list endpoint (for gateways that do not support progressive discovery): `https://mcp.atlassian.com/v2/mcp?tools=all`
+   - Full tool-list endpoint (for gateways that require static tool discovery): `https://mcp.atlassian.com/v2/mcp?tools=all`
+   - Direct app-scoped Forge MCP endpoint: `https://mcp.atlassian.com/forge/117b3b2f-0dd9-4f8d-b835-6b41dc836426`
 
 ---
 
@@ -42,7 +45,7 @@ Connect **Claude Code**, **Cursor**, **Codex**, or **Antigravity** directly to y
      }
    }
    ```
-2. Trigger the OAuth 2.1 prompt in Cursor Settings → MCP and authorize the target Jira Cloud site.
+2. Trigger the OAuth 2.1 prompt in Cursor Settings → MCP and authorize `<your-site>.atlassian.net`.
 3. Copy root [`SKILL.md`](../SKILL.md) into `.cursor/rules/` or `.agents/skills/certgate-mcp/SKILL.md` so Cursor automatically invokes CertGate MCP before merging asset, shader, or localization changes.
 
 ### Option C — Universal Agent Setup Prompt (Codex / Antigravity / Other MCP Clients)
@@ -54,15 +57,15 @@ Paste this prompt into any MCP-capable coding agent:
 
 ## 3. Exposed CertGate MCP Tools (`manifest.yml` → `rovo:mcp`)
 
-Once authenticated against a site with CertGate MCP installed, Atlassian Managed MCP exposes all 5 deterministic Forge actions:
+Once external tool exposure is enabled in Atlassian Admin and you authenticate against your site, Atlassian Managed MCP exposes all 5 deterministic Forge actions:
 
 | Tool Key | Verb | Deterministic Function |
 | :--- | :--- | :--- |
 | `seed-demo-milestone` | `CREATE` | Loads the deterministic `Patch 1.4.0` multi-platform failure scenario into Forge KVS in < 1 second. |
 | `audit-milestone-budgets` | `GET` | Aggregates live Jira Fix Version + KVS deltas for VRAM, RAM, combined Unified Memory (`VRAM + RAM`), OTA size, and shaders across PS5, Xbox S\|X, Switch, iOS 200 MB default cellular OTA threshold, and Steam Deck + returns SHA-256 `auditDigest`. |
-| `evaluate-platform-cert-checklist` | `GET` | Evaluates 19 mandatory PS5 TRC, Xbox XR, Nintendo Lotcheck, iOS, and Steam Deck Verified rules against Jira QA evidence, Confluence sign-offs, and SHA-256 waivers. |
-| `validate-localization-safety` | `GET` | Validates `{0}`/`{name}`/`%s`/`%d` placeholder parity, `\n`/`<br>` line breaks, rich-text tag balance, `maxChars`, and `de`/`ru` `1.35x` UI overflow. |
-| `log-cert-waiver` | `CREATE` | Appends a human-approved, SHA-256 hash-chained waiver (`rationale >= 12 chars`) to Forge KVS. |
+| `evaluate-platform-cert-checklist` | `GET` | Evaluates 19 mandatory gates across official Microsoft GDK Xbox XR (`XR-045`, `XR-046`, `XR-055`, `XR-074`), Valve Steam Deck Verified (`SDV-001`–`004`), Apple iOS (`IOS-*`), and NDA-safe PS5/Switch Studio Templates (`PS5-*`, `NSW-*`) with fail-closed SHA-256 waiver chain validation. |
+| `validate-localization-safety` | `GET` | Validates `{0}`/`{name}`/`%s`/`%d` placeholder parity (without false positives on ordinary English percentages like `"+20% damage"`), `\n`/`<br>` line breaks, rich-text tag balance, `maxChars`, and `de`/`ru` `1.35x` UI overflow. |
+| `log-cert-waiver` | `CREATE` | Appends a human-approved, SHA-256 hash-chained waiver (`rationale >= 12 chars`) to Forge KVS, binding `approverAccountId` strictly from authenticated Forge invocation context. |
 
 ---
 
@@ -73,9 +76,9 @@ Run these 4 prompts sequentially inside your connected IDE agent to verify every
 1. **Prompt 1 (Seed 30-Second Judge Demo)**
    > *"Use CertGate MCP `seed-demo-milestone` for project `GAME` so we have the Patch 1.4.0 baseline ready."*
 2. **Prompt 2 (Pre-Merge Hardware & OTA Gate)**
-   > *"Before I open this PR, run CertGate MCP `audit-milestone-budgets` for project `GAME`, Fix Version `Patch 1.4.0`, across `PS5,XBOX_SERIES,SWITCH,IOS,STEAM_DECK`. Tell me which Jira tickets breach iOS 200 MB OTA or Switch VRAM and include the SHA-256 audit digest."*
+   > *"Before I open this PR, run CertGate MCP `audit-milestone-budgets` for project `GAME`, Fix Version `Patch 1.4.0`, across `PS5,XBOX_SERIES,SWITCH,IOS,STEAM_DECK`. Tell me which Jira tickets breach iOS 200 MB OTA or Switch Unified Memory and include the SHA-256 audit digest."*
 3. **Prompt 3 (Platform Certification Gate Check)**
-   > *"Run `evaluate-platform-cert-checklist` for `GAME` `Patch 1.4.0` and list every blocking TRC/XR/Lotcheck/Steam Deck gate with remediation steps."*
+   > *"Run `evaluate-platform-cert-checklist` for `GAME` `Patch 1.4.0` and list every blocking PS5/Xbox/Switch/iOS/Steam Deck gate with remediation steps."*
 4. **Prompt 4 (Localization Crash & Overflow Pre-Commit Gate)**
    > *"Run `validate-localization-safety` on `GAME-104` and block the commit if any German or Japanese string breaks format placeholders, rich-text tags, or the 32-character HUD limit."*
 
@@ -89,6 +92,9 @@ Expected PR receipt format (per [`SKILL.md`](../SKILL.md)):
 
 ## 5. Troubleshooting
 
-- **CertGate tools not appearing in tool list:** Confirm you selected the exact Jira site (`one-atlas-idmf.atlassian.net`) during OAuth 2.1 consent, or switch the URL to `https://mcp.atlassian.com/v2/mcp?tools=all` if your MCP client does not trigger progressive discovery automatically.
-- **Live Jira ticket tags not reflected:** Ensure the Jira ticket either belongs to the target Fix Version or carries explicit CertGate labels (`vram:+160mb`, `ota:+92mb`, `TRC-R4070:FAILED`, `LOT-002`). Check `jiraSync.mode` in the tool response (`LIVE_FIX_VERSION`, `LIVE_PROJECT_FALLBACK`, or `KVS_FALLBACK`).
-- **Checking Forge backend execution logs:** Run `forge logs -e development` (or `-e production`) locally to inspect real-time tool invocations.
+- **CertGate tools not appearing in tool list (most common cause):**
+  1. Confirm the site admin enabled **Atlassian Admin → Apps → Sites → `<your-site>.atlassian.net` → Connected apps → CertGate MCP → Details → Expose tools to MCP-compatible apps**.
+  2. Confirm you selected the exact `<your-site>.atlassian.net` site during OAuth 2.1 consent.
+  3. If your client does not trigger progressive discovery automatically, switch the URL to `https://mcp.atlassian.com/v2/mcp?tools=all` or `https://mcp.atlassian.com/forge/117b3b2f-0dd9-4f8d-b835-6b41dc836426`.
+- **Live Jira ticket tags not reflected:** Ensure the Jira ticket either belongs to the target Fix Version or carries no conflicting Fix Version with explicit CertGate labels (`vram:+160mb`, `ota:+92mb`, `PS5-SAVE-01:FAILED`, `XR-045`, `NSW-SAVE-02`). Check `jiraSync.mode` (`LIVE_FIX_VERSION`, `LIVE_PROJECT_FALLBACK`, or `KVS_FALLBACK`) and `jiraSync.authContext` (`asUser` vs `asApp_fallback`).
+- **Checking Forge backend execution logs:** Run `forge logs -e production` (or `-e development`) locally to inspect real-time tool invocations.

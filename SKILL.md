@@ -54,8 +54,8 @@ Call CertGate MCP tool **`evaluate-platform-cert-checklist`**:
   "platforms": "PS5,XBOX_SERIES,SWITCH,IOS,STEAM_DECK"
 }
 ```
-- Verify every blocking rule (`TRC-R4070`, `XR-045`, `LOT-002`, `IOS-OTA-200`, `SDV-001`, etc.) has either `PASS` (verified Jira QA ticket + Confluence sign-off where required) or an active, chain-verified `WAIVED` record.
-- Check `waiverChainIntegrity.valid === true`.
+- Verify every blocking rule (`PS5-SAVE-01`, `XR-045`, `XR-074`, `NSW-SAVE-02`, `IOS-OTA-200`, `SDV-001`, etc.) has either `PASS` (verified Jira QA ticket + Confluence wiki sign-off where required) or an active, chain-verified `WAIVED` record.
+- Check `waiverChainIntegrity.valid === true` (if tampered, all waivers fail closed and `overallVerdict` becomes `CERT_REJECT_RISK`).
 
 ### 3. Validate Localization Placeholders & UI Overflow
 Before committing any edited localization file, extract the changed entries and call
@@ -70,13 +70,12 @@ Before committing any edited localization file, extract the changed entries and 
 - **STOP COMMIT** on any `PLACEHOLDER_MISMATCH`, `UNBALANCED_MARKUP`, `MISSING_KEY`, or `UI_OVERFLOW_HARD_CAP`.
 
 ### 4. Log Explicit Producer Waiver (Human-Approved Only)
-Only after explicit producer sign-off, call **`log-cert-waiver`**:
+Only after explicit producer sign-off, call **`log-cert-waiver`** (the approving `approverAccountId` is bound automatically and non-spoofably from your authenticated Atlassian OAuth 2.1 session context):
 ```json
 {
   "projectKey": "GAME",
   "fixVersion": "Patch 1.4.0",
   "ruleId": "SDV-001",
-  "approverAccountId": "producer-account-id",
   "rationale": "Steam Deck launch deferred to Patch 1.4.1 hotfix per Executive Producer sign-off.",
   "expiresAt": "2026-12-31T23:59:59Z"
 }
