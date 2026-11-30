@@ -262,6 +262,60 @@ describe('Jira ADF/label parsing and deterministic KVS merge', () => {
     const ps5Save = state.evidence.find((e) => e.ruleId === 'PS5-SAVE-01')!;
     expect(ps5Save.status).toBe('VERIFIED');
     expect(ps5Save.confluenceSignoffUrl).toContain('/pages/200/PS5');
+    expect(t103.confluenceSignoffUrls?.['PS5-SAVE-01']).toContain('/pages/200/PS5');
+  });
+
+  it('converts KB units accurately (no 1024x MB inflation), ignores bytes and prose cap descriptions, and preserves existing fixVersion on untagged fallback issues', () => {
+    const raw: JiraRawIssue = {
+      key: 'GAME-601',
+      fields: {
+        summary: 'Tiny audio cue and QA memory note',
+        labels: [],
+        description:
+          'Reference PS5 VRAM: 10500 MB cap | iOS OTA: 200 MB limit | Actual OTA: 500 KB | VRAM: 512 KB | Header: 256 bytes | Shaders: 50000 max',
+        fixVersions: [{ name: 'Patch 1.4.0' }]
+      }
+    };
+    const parsed = parseJiraIssue(raw, 'Patch 1.4.0');
+    expect(parsed.ticket.packageSizeDeltaMb).toBe(0.49);
+    expect(parsed.ticket.vramDeltaMb).toBe(0.5);
+    expect(parsed.ticket.shaderVariantDelta).toBe(0);
+
+    // Prose cap followed by real delta on next line skips the cap and parses the real delta
+    const proseWithDelta = parseJiraIssue(
+      {
+        key: 'GAME-602',
+        fields: {
+          summary: 'Boss lighting',
+          description: 'PS5 VRAM: 10500 MB cap\nVRAM delta: +320 MB | RAM: 512 bytes',
+          fixVersions: [{ name: 'Patch 1.4.0' }]
+        }
+      },
+      'Patch 1.4.0'
+    );
+    expect(proseWithDelta.ticket.vramDeltaMb).toBe(320);
+    expect(proseWithDelta.ticket.ramDeltaMb).toBe(0);
+
+    // Fallback sync without Jira fixVersions preserves existing KVS ticket fixVersion
+    const kvsState = buildPatch14DemoSeed('GAME');
+    const merged = mergeJiraIssuesIntoState({
+      kvsState,
+      liveIssues: [
+        {
+          key: 'GAME-101',
+          fields: {
+            summary: 'Updated title without Jira fixVersions',
+            labels: ['vram:+180mb']
+          }
+        }
+      ],
+      fixVersion: 'Patch 1.5.0',
+      mode: 'LIVE_PROJECT_FALLBACK',
+      filterUntaggedLiveIssues: true
+    });
+    const t101 = merged.state.tickets.find((t) => t.issueKey === 'GAME-101')!;
+    expect(t101.fixVersion).toBe('Patch 1.4.0');
+    expect(t101.vramDeltaMb).toBe(180);
   });
 });
 
@@ -282,7 +336,7 @@ describe('syncProjectStateWithJira (@forge/api asUser-first mocked)', () => {
               key: 'GAME-701',
               fields: {
                 summary: 'Uncompressed DLC Audio',
-                labels: ['ota:+95mb', 'IOS-OTA-200:FAILED'],
+                labels: ['ota:+215mb', 'IOS-OTA-200:FAILED'],
                 status: { name: 'In Progress', statusCategory: { key: 'indeterminate' } },
                 fixVersions: [{ name: 'Patch 1.4.0' }]
               }
@@ -325,7 +379,7 @@ describe('syncProjectStateWithJira (@forge/api asUser-first mocked)', () => {
     expect(budgetRes.jiraSync.mode).toBe('LIVE_FIX_VERSION');
     expect(budgetRes.jiraSync.authContext).toBe('asUser');
     expect(budgetRes.jiraSync.liveIssueCount).toBe(2);
-    // Empty KVS baseline 120 MB + 95 MB live Jira = 215 MB > 200 MB iOS OTA cap!
+    // Clean empty KVS baseline 0 MB + 215 MB live Jira = 215 MB > 200 MB iOS OTA cap!
     expect(budgetRes.overallVerdict).toBe('CERT_REJECT_RISK');
     const iosOta = budgetRes.platforms[0]!.metrics.find((m) => m.metric === 'packageSizeMb')!;
     expect(iosOta.projectedTotal).toBe(215);
@@ -376,9 +430,8 @@ describe('syncProjectStateWithJira (@forge/api asUser-first mocked)', () => {
     expect(requestJiraAsAppMock).not.toHaveBeenCalled();
   });
 
-  it('falls back to api.asApp() only when no user context exists, and scans tagged project issues on HTTP 400', async () => {
-    requestJiraAsUserMock.mockRejectedValue(new Error('No user context available for asUser'));
-    requestJiraAsAppMock
+  it('uses api.asUser() exclusively (zero api.asApp() fallback) and scans tagged project issues on HTTP 400', async () => {
+    requestJiraAsUserMock
       .mockResolvedValueOnce(
         makeJsonResponse({ errorMessages: ['fixVersion does not exist'] }, 400)
       )
@@ -409,8 +462,9 @@ describe('syncProjectStateWithJira (@forge/api asUser-first mocked)', () => {
       kvsState
     });
 
+    expect(requestJiraAsAppMock).not.toHaveBeenCalled();
     expect(syncMeta.mode).toBe('LIVE_PROJECT_FALLBACK');
-    expect(syncMeta.authContext).toBe('asApp_fallback');
+    expect(syncMeta.authContext).toBe('asUser');
     expect(syncMeta.liveIssueCount).toBe(1); // Only tagged GAME-2 included, untagged GAME-1 skipped
     expect(state.tickets.some((t) => t.issueKey === 'GAME-2')).toBe(true);
     expect(state.tickets.some((t) => t.issueKey === 'GAME-1')).toBe(false);
@@ -465,6 +519,17 @@ describe('syncProjectStateWithJira (@forge/api asUser-first mocked)', () => {
 
     // 2. Invisible/unauthorized project (HTTP 404 or browse=false): fails closed on BROWSE
     requestJiraAsUserMock.mockResolvedValueOnce(makeJsonResponse({}, 404));
+    await expect(assertJiraProjectAccess('SECRET', 'BROWSE')).rejects.toThrow(
+      JiraAuthorizationError
+    );
+
+    // 3. 100% Fail-Closed on BROWSE: HTTP 400, HTTP 500, and network errors ALL reject (no silent pass-through)
+    requestJiraAsUserMock.mockResolvedValueOnce(makeJsonResponse({}, 500));
+    await expect(assertJiraProjectAccess('SECRET', 'BROWSE')).rejects.toThrow(
+      JiraAuthorizationError
+    );
+
+    requestJiraAsUserMock.mockRejectedValueOnce(new Error('Network timeout'));
     await expect(assertJiraProjectAccess('SECRET', 'BROWSE')).rejects.toThrow(
       JiraAuthorizationError
     );

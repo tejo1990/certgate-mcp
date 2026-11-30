@@ -38,11 +38,11 @@ export function extractPlaceholders(text: string): string[] {
     tokens.push(`{${match[1]}}`);
   }
 
-  // Negative lookbehind `(?<![\d}])` prevents digit- or brace-prefixed percentages ("50%off",
-  // "{0}%off", "{bonus}%crit", "20%up", "10%sec") from falsely matching printf specifiers,
-  // while omitting space (' ') from flags prevents "+20% damage" / "100% critical" false positives.
+  // Negative lookbehind `(?<!\d)` plus negative lookahead `(?![a-zA-Z])` skips percentage words
+  // ("50%off", "{0}%off", "{bonus}%crit", "20%up", "10%sec") while still accurately extracting
+  // real printf specifiers adjacent to braces or CJK text ("{0}%s", "{level}%d", "%d개", "%1$s").
   const printfRegex =
-    /(?<![\d}])%(?:\d+\$)?[-+#0]*(?:\d+|\*)?(?:\.(?:\d+|\*))?(?:hh|h|ll|l|z|t)?[diuoxXfFeEgGaAcsp]/g;
+    /(?<!\d)%(?:\d+\$)?[-+#0]*(?:\d+|\*)?(?:\.(?:\d+|\*))?(?:hh|h|ll|l|z|t)?[diuoxXfFeEgGaAcsp](?![a-zA-Z])/g;
   while ((match = printfRegex.exec(sanitized)) !== null) {
     tokens.push(match[0]);
   }
@@ -97,8 +97,9 @@ function isGamepadPromptToken(
 ): boolean {
   if (isClosing || hasAttrs) return false;
   if (!GAMEPAD_PROMPT_TOKENS.has(rawTag)) return false;
-  // If an explicit closing tag like </B> exists in the string, treat it as paired rich-text markup.
-  const closePattern = new RegExp(`<\\/${rawTag.replace(/-/g, '\\-')}\\s*>`, 'i');
+  // Case-sensitive exact check: `<b>Press <B></b>` has lowercase `</b>`, NOT `</B>`,
+  // so uppercase `<B>` stays a gamepad button while explicit `<B>Bold</B>` is validated as markup.
+  const closePattern = new RegExp(`<\\/${rawTag.replace(/-/g, '\\-')}\\s*>`);
   return !closePattern.test(fullText);
 }
 

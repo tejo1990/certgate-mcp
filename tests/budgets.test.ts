@@ -278,6 +278,35 @@ describe('auditMilestoneBudgets', () => {
       .find((p) => p.platform === 'IOS')!
       .metrics.find((m) => m.metric === 'packageSizeMb')!;
     expect(iosOta.projectedTotal).toBe(120);
+
+    // Auditing IOS alone must NOT include PS5-only ticket GAME-301 in topOffenderSummary
+    const iosOnly = auditMilestoneBudgets({
+      projectKey: 'GAME',
+      fixVersion: '1.5.0',
+      targetPlatforms: ['IOS'],
+      baseline: {
+        projectKey: 'GAME',
+        fixVersion: '1.5.0',
+        baseVramMb: 1000,
+        baseRamMb: 1000,
+        basePackageSizeMb: 120,
+        baseShaderVariants: 1000
+      },
+      tickets: [
+        {
+          issueKey: 'GAME-301',
+          summary: 'PS5-only 4K texture pack',
+          fixVersion: '1.5.0',
+          vramDeltaMb: 500,
+          ramDeltaMb: 0,
+          packageSizeDeltaMb: 400,
+          shaderVariantDelta: 0,
+          targetPlatforms: ['PS5'],
+          updatedAt: '2026-12-01T00:00:00Z'
+        }
+      ]
+    });
+    expect(iosOnly.topOffenderSummary).toEqual([]);
   });
 
   it('throws cleanly on unsupported platform or non-finite numbers', () => {

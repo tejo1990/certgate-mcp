@@ -26,7 +26,7 @@ export interface JiraRawIssue {
 
 export interface JiraSyncMeta {
   mode: 'LIVE_FIX_VERSION' | 'LIVE_PROJECT_FALLBACK' | 'KVS_FALLBACK';
-  authContext?: 'asUser' | 'asApp_fallback' | 'none';
+  authContext?: 'asUser' | 'none';
   liveIssueCount: number;
   mergedTicketCount: number;
   mergedRuleEvidenceCount: number;
@@ -130,11 +130,18 @@ function parseSignedNumber(raw: string): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-function scaleByteUnit(value: number, unit: string | undefined, allowGb: boolean): number {
-  if (!allowGb || !unit) return value;
+const CEILING_WORD_REGEX = /^(?:cap|caps|limit|limits|ceiling|ceilings|max|maximum)$/i;
+const TRAILING_CEILING_REGEX = /^\s*(?:cap|caps|limit|limits|ceiling|ceilings|max|maximum)\b/i;
+const UNSUPPORTED_BYTE_UNIT_REGEX = /^(?:bytes?|b|tb|tib)$/i;
+
+function scaleByteUnit(value: number, unit: string | undefined, allowByteUnits: boolean): number {
+  if (!allowByteUnits || !unit) return value;
   const lower = unit.trim().toLowerCase();
-  if (lower === 'gb' || lower === 'g') {
+  if (lower === 'gb' || lower === 'gib' || lower === 'g') {
     return Math.round(value * 1024 * 100) / 100;
+  }
+  if (lower === 'kb' || lower === 'kib' || lower === 'k') {
+    return Math.round((value / 1024) * 100) / 100;
   }
   return value;
 }
@@ -142,16 +149,16 @@ function scaleByteUnit(value: number, unit: string | undefined, allowGb: boolean
 function extractMetricFromLabels(
   labels: readonly string[],
   keys: readonly string[],
-  allowGb: boolean
+  allowByteUnits: boolean
 ): number | null {
   const keyGroup = keys.join('|');
-  const unitGroup = allowGb ? '(gb|mb|g|m)?' : '(?:v|variants?)?';
+  const unitGroup = allowByteUnits ? '(gib|mib|kib|gb|mb|kb|g|m|k)?' : '(?:v|variants?)?';
   const regex = new RegExp(`^(?:${keyGroup})[:=_]([+-]?\\d+(?:\\.\\d+)?)${unitGroup}$`, 'i');
   for (const label of labels) {
     const m = regex.exec(label.trim());
     if (m?.[1]) {
       const val = parseSignedNumber(m[1]);
-      if (val !== null) return scaleByteUnit(val, allowGb ? m[2] : undefined, allowGb);
+      if (val !== null) return scaleByteUnit(val, allowByteUnits ? m[2] : undefined, allowByteUnits);
     }
   }
   return null;
@@ -160,18 +167,44 @@ function extractMetricFromLabels(
 function extractMetricFromText(
   text: string,
   keys: readonly string[],
-  allowGb: boolean
+  allowByteUnits: boolean
 ): number | null {
   const keyGroup = keys.join('|');
-  const unitGroup = allowGb ? '(gb|mb|g|m)?' : '(?:variants?)?';
+  // Match value + optional immediately following unit/word token deterministically (no backtracking).
   const regex = new RegExp(
-    `\\b(?:${keyGroup})(?:\\s+delta|\\s+size|\\s+variants?)?\\s*[:=]\\s*([+-]?\\d[\\d,]*(?:\\.\\d+)?)\\s*${unitGroup}\\b`,
-    'i'
+    `\\b(?:${keyGroup})(?:\\s+delta|\\s+size|\\s+variants?)?\\s*[:=]\\s*([+-]?\\d[\\d,]*(?:\\.\\d+)?)(?:\\s*([a-zA-Z]+))?`,
+    'gi'
   );
-  const m = regex.exec(text);
-  if (m?.[1]) {
-    const val = parseSignedNumber(m[1]);
-    if (val !== null) return scaleByteUnit(val, allowGb ? m[2] : undefined, allowGb);
+  let m: RegExpExecArray | null;
+  while ((m = regex.exec(text)) !== null) {
+    if (!m[1]) continue;
+    const rawWord = m[2]?.trim() ?? '';
+    const trailing = text.slice(regex.lastIndex);
+
+    // Reject prose cap/limit descriptions like "PS5 VRAM: 10500 MB cap" or "iOS OTA: 200 limit"
+    if (rawWord && CEILING_WORD_REGEX.test(rawWord)) {
+      continue;
+    }
+    if (TRAILING_CEILING_REGEX.test(trailing)) {
+      continue;
+    }
+
+    if (allowByteUnits) {
+      if (rawWord && UNSUPPORTED_BYTE_UNIT_REGEX.test(rawWord)) {
+        // Never misinterpret "512 bytes" / "512 B" / "2 TB" as MB
+        continue;
+      }
+      const isRecognizedByteUnit = /^(?:gib|mib|kib|gb|mb|kb|g|m|k)$/i.test(rawWord);
+      const val = parseSignedNumber(m[1]);
+      if (val !== null) {
+        return scaleByteUnit(val, isRecognizedByteUnit ? rawWord : undefined, true);
+      }
+    } else {
+      const val = parseSignedNumber(m[1]);
+      if (val !== null) {
+        return val;
+      }
+    }
   }
   return null;
 }
@@ -452,10 +485,19 @@ export function mergeJiraIssuesIntoState(params: {
     // in Jira, preserving manual Issue Panel KVS overrides for all untagged metrics.
     const existing = ticketMap.get(parsed.ticket.issueKey);
     if (existing) {
+      const mergedSignoffs =
+        existing.confluenceSignoffUrls || parsed.ticket.confluenceSignoffUrls
+          ? {
+              ...(existing.confluenceSignoffUrls ?? {}),
+              ...(parsed.ticket.confluenceSignoffUrls ?? {})
+            }
+          : undefined;
+
       ticketMap.set(parsed.ticket.issueKey, {
         ...existing,
         summary: parsed.ticket.summary,
-        fixVersion: parsed.ticket.fixVersion,
+        fixVersion:
+          parsed.declaredFixVersions.length > 0 ? parsed.ticket.fixVersion : existing.fixVersion,
         vramDeltaMb: parsed.parsedMetrics.vramDeltaMb ?? existing.vramDeltaMb,
         ramDeltaMb: parsed.parsedMetrics.ramDeltaMb ?? existing.ramDeltaMb,
         packageSizeDeltaMb: parsed.parsedMetrics.packageSizeDeltaMb ?? existing.packageSizeDeltaMb,
@@ -465,6 +507,7 @@ export function mergeJiraIssuesIntoState(params: {
           ...(existing.certRuleEvidence ?? {}),
           ...(parsed.ticket.certRuleEvidence ?? {})
         },
+        confluenceSignoffUrls: mergedSignoffs,
         updatedAt: parsed.ticket.updatedAt
       });
     } else {

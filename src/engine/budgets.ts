@@ -276,9 +276,16 @@ export function auditMilestoneBudgets(
     Math.max(0, t.packageSizeDeltaMb) * 5 +
     Math.max(0, t.shaderVariantDelta) * 0.05;
 
-  // Exclude pure optimization tickets (score <= 0) from Top Offender Tickets
+  // Exclude pure optimization tickets (score <= 0) and scope offenders to requested targetPlatforms
+  const requestedPlatformSet = new Set(platforms);
   const topOffenderSummary = matchingTickets
-    .filter((t) => offenderScore(t) > 0)
+    .filter(
+      (t) =>
+        (!t.targetPlatforms ||
+          t.targetPlatforms.length === 0 ||
+          t.targetPlatforms.some((p) => requestedPlatformSet.has(p))) &&
+        offenderScore(t) > 0
+    )
     .sort((a, b) => {
       const scoreDiff = offenderScore(b) - offenderScore(a);
       if (scoreDiff !== 0) return scoreDiff;

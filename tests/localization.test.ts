@@ -175,4 +175,28 @@ describe('validateLocalizationSafety', () => {
     expect(result.overallVerdict).toBe('CERT_PASS');
     expect(result.violations).toEqual([]);
   });
+
+  it('permits case-sensitive gamepad buttons inside lowercase tags (<b>Press <B></b>) and catches real printf tokens adjacent to braces ({0}%s, {level}%d)', () => {
+    expect(findUnbalancedMarkup('<b>Press <B> to cancel</b>')).toBeNull();
+    expect(findUnbalancedMarkup('<a href="https://example.com">Press <A></a>')).toBeNull();
+    expect(extractPlaceholders('{0}%s and {level}%d')).toEqual(['%d', '%s', '{0}', '{level}']);
+
+    // Dropped %s in German translation for "{0}%s" MUST trigger PLACEHOLDER_MISMATCH
+    const mismatchRes = validateLocalizationSafety({
+      issueKey: 'GAME-210',
+      requiredLocales: ['en', 'de'],
+      entries: [
+        {
+          key: 'hud.rank_suffix',
+          translations: {
+            en: '<b>Press <B></b>: {0}%s',
+            de: '<b>Drücke <B></b>: {0}'
+          }
+        }
+      ]
+    });
+    expect(mismatchRes.overallVerdict).toBe('CERT_REJECT_RISK');
+    expect(mismatchRes.violations.some((v) => v.code === 'PLACEHOLDER_MISMATCH')).toBe(true);
+    expect(mismatchRes.violations.some((v) => v.code === 'UNBALANCED_MARKUP')).toBe(false);
+  });
 });
