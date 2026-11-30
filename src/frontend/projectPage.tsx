@@ -119,7 +119,7 @@ interface DashboardPayload {
   };
   jiraSync?: {
     mode: 'LIVE_FIX_VERSION' | 'LIVE_PROJECT_FALLBACK' | 'KVS_FALLBACK';
-    authContext?: 'asUser' | 'asApp_fallback' | 'none';
+    authContext?: 'asUser' | 'none';
     liveIssueCount: number;
     mergedTicketCount: number;
     truncated?: boolean;
@@ -178,6 +178,8 @@ const ProjectPageApp = () => {
   const [seeding, setSeeding] = useState(false);
   const [confirmingSeedReset, setConfirmingSeedReset] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [fixVersionInput, setFixVersionInput] = useState('');
+  const [selectedFixVersion, setSelectedFixVersion] = useState<string | undefined>(undefined);
 
   const [activeWaiverRule, setActiveWaiverRule] = useState<BlockingRule | null>(null);
   const [waiverRationale, setWaiverRationale] = useState('');
@@ -189,12 +191,19 @@ const ProjectPageApp = () => {
     hash?: string;
   } | null>(null);
 
-  const loadDashboard = async () => {
+  const loadDashboard = async (requestedFixVersion?: string) => {
     setLoading(true);
     setLoadError(null);
+    const targetVersion =
+      requestedFixVersion !== undefined ? requestedFixVersion.trim() || undefined : selectedFixVersion;
     try {
-      const res = (await invoke('getProjectDashboard', {})) as DashboardPayload;
+      const res = (await invoke(
+        'getProjectDashboard',
+        targetVersion ? { fixVersion: targetVersion } : {}
+      )) as DashboardPayload;
       setDashboard(res);
+      setFixVersionInput(res.state.fixVersion);
+      setSelectedFixVersion(targetVersion);
     } catch (err) {
       setLoadError(
         err instanceof Error ? err.message : 'Failed to load CertGate Readiness dashboard.'
@@ -217,6 +226,8 @@ const ProjectPageApp = () => {
     try {
       const res = (await invoke('seedPatch14Demo', { confirmOverwrite })) as DashboardPayload;
       setDashboard(res);
+      setFixVersionInput(res.state.fixVersion);
+      setSelectedFixVersion(undefined);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Failed to seed Patch 1.4 demo scenario.');
     } finally {
@@ -341,11 +352,26 @@ const ProjectPageApp = () => {
         </Inline>
       </Inline>
 
+      <Inline space="space.100" alignBlock="end" shouldWrap>
+        <Stack space="space.050">
+          <Label labelFor="fix-version-filter">Milestone Fix Version</Label>
+          <Textfield
+            id="fix-version-filter"
+            value={fixVersionInput}
+            onChange={(e) => setFixVersionInput(e.target.value)}
+            placeholder="e.g. Patch 1.4.0 or 1.0.0"
+          />
+        </Stack>
+        <Button appearance="default" onClick={() => void loadDashboard(fixVersionInput)}>
+          Switch Fix Version
+        </Button>
+      </Inline>
+
       <Inline space="space.150" shouldWrap>
-        <Lozenge appearance={verdictAppearance(dashboard.budgetAudit.overallVerdict)} isBold>
+        <Lozenge appearance={verdictAppearance(dashboard.budgetAudit.overallVerdict)}>
           BUDGET: {dashboard.budgetAudit.overallVerdict}
         </Lozenge>
-        <Lozenge appearance={verdictAppearance(dashboard.certAudit.overallVerdict)} isBold>
+        <Lozenge appearance={verdictAppearance(dashboard.certAudit.overallVerdict)}>
           CERT MATRIX: {dashboard.certAudit.overallVerdict}
         </Lozenge>
         <Lozenge appearance={dashboard.waiverChain.valid ? 'success' : 'danger'}>
@@ -426,7 +452,7 @@ const ProjectPageApp = () => {
               <Stack space="space.100">
                 <Inline spread="space-between" alignBlock="center">
                   <Strong>{card.shortName}</Strong>
-                  <Lozenge appearance={verdictAppearance(card.combinedVerdict)} isBold>
+                  <Lozenge appearance={verdictAppearance(card.combinedVerdict)}>
                     {card.combinedVerdict === 'CERT_PASS'
                       ? 'PASS'
                       : card.combinedVerdict === 'CERT_WARN'
@@ -596,7 +622,7 @@ const ProjectPageApp = () => {
             <Stack space="space.100">
               <Inline spread="space-between" alignBlock="center">
                 <Strong>{platform.displayName}</Strong>
-                <Lozenge appearance={verdictAppearance(platform.verdict)} isBold>
+                <Lozenge appearance={verdictAppearance(platform.verdict)}>
                   {platform.verdict}
                 </Lozenge>
               </Inline>

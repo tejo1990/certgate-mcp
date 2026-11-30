@@ -1,6 +1,6 @@
 # External IDE MCP Setup Guide — CertGate MCP (`rovo:mcp` + `SKILL.md`)
 
-Connect **Claude Code**, **Cursor**, **Codex**, or **Antigravity** directly to your Jira Cloud instance running **CertGate MCP** via **Atlassian Managed Rovo MCP Server (v2)** — zero local proxy servers, zero API tokens hardcoded in config files, and OAuth 2.1 user-permission enforcement (`api.asUser().requestJira` first).
+Connect **Claude Code**, **Cursor**, **Codex**, or **Antigravity** directly to your Jira Cloud instance running **CertGate MCP** via **Atlassian Managed Rovo MCP Server (v2)** — zero local proxy servers, zero API tokens hardcoded in config files, and strict OAuth 2.1 `api.asUser()`-only user-permission enforcement (zero `api.asApp()` escalation).
 
 ---
 
@@ -62,9 +62,9 @@ Once external tool exposure is enabled in Atlassian Admin and you authenticate a
 | Tool Key | Verb | Deterministic Function |
 | :--- | :--- | :--- |
 | `seed-demo-milestone` | `CREATE` | Loads the deterministic `Patch 1.4.0` multi-platform failure scenario into Forge KVS in < 1 second (refuses overwriting non-demo data or signed SHA-256 waivers unless `confirmOverwrite: true`). |
-| `audit-milestone-budgets` | `GET` | Aggregates live Jira Fix Version + KVS deltas (`MB`/`GB`) for VRAM, RAM, combined Unified Memory (`VRAM + RAM`: base PS5 `12,800 MB`, Xbox Series S `8,000 MB`, Switch `3,200 MB`, Steam Deck `14,000 MB`), OTA size, and shaders across all 5 targets + returns SHA-256 `auditDigest`. |
+| `audit-milestone-budgets` | `GET` | Aggregates live Jira Fix Version + KVS deltas (`KB`/`MB`/`GB`) for VRAM, RAM, combined Unified Memory (`VRAM + RAM`: base PS5 `12,800 MB`, Xbox Series S `8,000 MB`, Switch `3,200 MB`, Steam Deck `14,000 MB`), OTA size, and shaders across all 5 targets + returns SHA-256 `auditDigest`. |
 | `evaluate-platform-cert-checklist` | `GET` | Evaluates 19 platform & studio release gates across official Microsoft Learn Xbox GDK XR (`XR-045`, `XR-046`, `XR-055`, `XR-074`), CertGate public-guideline keys for Valve Steam Deck Verified (`SDV-001`–`004`) and Apple iOS (`IOS-ATT-EULA`, `IOS-BG-001`, studio UA gate `IOS-OTA-200`), and NDA-safe PS5/Switch Studio Templates (`PS5-SAVE-01`..`PS5-NET-04`, `NSW-SLEEP-01`..`NSW-LEGAL-04`) with fail-closed SHA-256 waiver chain validation. |
-| `validate-localization-safety` | `GET` | Validates `{0}`/`{name}`/`%s`/`%d` placeholder parity (ignoring `%%`, `{{`/`}}`, and percentages like `"+20% damage"` / `"50%off"`), `\n`/`<br>` line breaks, rich-text tag balance (permitting inline gamepad glyphs `<A>`/`<LT>`), `maxChars`, and `de`/`ru` `1.35x` UI overflow. |
+| `validate-localization-safety` | `GET` | Validates `{0}`/`{name}`/`%s`/`%d` placeholder parity (ignoring `%%`, `{{`/`}}`, and percentages like `"+20% damage"` / `"50%off"` / `"{0}%off"`, while catching real `"{0}%s"` / `"%d개"` tokens), `\n`/`<br>` line breaks, rich-text tag balance (including `<a href="...">`, `<sprite name="...">`, and case-sensitive inline gamepad glyphs like `<b>Press <B></b>`), `maxChars`, and `de`/`ru` `1.35x` UI overflow. |
 | `log-cert-waiver` | `CREATE` | Appends a human-approved, SHA-256 hash-chained waiver (`rationale >= 12 chars`) to Forge KVS, binding `approverAccountId` strictly and fail-closed from authenticated Forge invocation context (`context` or `payload.context`). |
 
 ---
@@ -96,5 +96,5 @@ Expected PR receipt format (per [`SKILL.md`](../SKILL.md)):
   1. Confirm the site admin enabled **Atlassian Admin → Apps → Sites → `<your-site>.atlassian.net` → Connected apps → CertGate MCP → Details → Expose tools to MCP-compatible apps**.
   2. Confirm you selected the exact `<your-site>.atlassian.net` site during OAuth 2.1 consent.
   3. If your client does not trigger progressive discovery automatically, switch the URL to `https://mcp.atlassian.com/v2/mcp?tools=all` or the dedicated app-scoped Forge MCP endpoint `https://mcp.atlassian.com/forge/<YOUR_FORGE_APP_ID>` (replace `<YOUR_FORGE_APP_ID>` with your app UUID from `manifest.yml`, or `117b3b2f-0dd9-4f8d-b835-6b41dc836426` if installed from the hosted Codegeist distribution link).
-- **Live Jira ticket tags not reflected:** Ensure the Jira ticket either belongs to the target Fix Version or carries no conflicting Fix Version with explicit CertGate labels (`vram:+160mb`, `ota:+92mb`, `PS5-SAVE-01:FAILED`, `XR-045`, `NSW-SAVE-02`). Check `jiraSync.mode` (`LIVE_FIX_VERSION`, `LIVE_PROJECT_FALLBACK`, or `KVS_FALLBACK`) and `jiraSync.authContext` (`asUser` vs `asApp_fallback`).
+- **Live Jira ticket tags not reflected:** Ensure the Jira ticket either belongs to the target Fix Version or carries no conflicting Fix Version with explicit CertGate labels (`vram:+160mb`, `ota:+92mb`, `PS5-SAVE-01:FAILED`, `XR-045`, `NSW-SAVE-02`). Check `jiraSync.mode` (`LIVE_FIX_VERSION`, `LIVE_PROJECT_FALLBACK`, or `KVS_FALLBACK` on transient JQL outages after `BROWSE_PROJECTS` verification) and `jiraSync.authContext` (`asUser` or `none`; CertGate never escalates to `api.asApp()`).
 - **Checking Forge backend execution logs:** Run `forge logs -e production` (or `-e development`) locally to inspect real-time tool invocations.

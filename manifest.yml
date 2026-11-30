@@ -162,6 +162,12 @@ modules:
           type: string
           required: false
           description: Comma-separated required locale codes (default en,ko,ja,de).
+        sourceLocale:
+          title: Source Locale
+          type: string
+          required: false
+          description: Source locale code used as the baseline for placeholder and expansion checks
+            (default en).
 
     - key: log-cert-waiver
       name: Log Certification Waiver

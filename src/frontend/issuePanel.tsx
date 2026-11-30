@@ -166,7 +166,7 @@ const IssuePanelApp = () => {
         <Heading size="small">
           CertGate MCP — {data.issueKey} ({data.fixVersion})
         </Heading>
-        <Lozenge appearance={verdictAppearance(data.milestoneBudgetVerdict)} isBold>
+        <Lozenge appearance={verdictAppearance(data.milestoneBudgetVerdict)}>
           {data.milestoneBudgetVerdict}
         </Lozenge>
       </Inline>
@@ -279,7 +279,12 @@ const IssuePanelApp = () => {
             <Lozenge appearance={verdictAppearance(data.localeAudit.overallVerdict)}>
               {data.localeAudit.overallVerdict}
             </Lozenge>
-            <Badge appearance="danger">{data.localeAudit.criticalCount}</Badge>
+            {data.localeAudit.criticalCount > 0 && (
+              <Badge appearance="danger">{data.localeAudit.criticalCount}</Badge>
+            )}
+            {data.localeAudit.criticalCount === 0 && data.localeAudit.warningCount > 0 && (
+              <Badge appearance="warning">{data.localeAudit.warningCount}</Badge>
+            )}
           </Inline>
           {data.localeAudit.violations.slice(0, 5).map((v, idx) => (
             <Text key={`${v.key}-${v.locale}-${idx}`}>

@@ -14,16 +14,16 @@ CertGate MCP brings deterministic certification gating directly into **Jira Clou
 ## Core Deterministic Modules (`src/engine/` & `src/jira/`)
 
 1. **Milestone Hardware & OTA Budget Guard (`audit-milestone-budgets`)**
-   - Aggregates per-ticket `vramDeltaMb`, `ramDeltaMb`, `packageSizeDeltaMb`, and `shaderVariantDelta` across a Jira Fix Version (merging live Jira Cloud issues with Forge KVS, including `GB`→`MB` text/label parsing and 200-issue truncation warnings).
-   - Enforces **combined Unified Memory (`VRAM + RAM`) ceilings** for shared-pool hardware (**base PS5 `12,800 MB` (`12.5 GB`)**, **Xbox Series S parity `8,000 MB`**, **Switch `3,200 MB`**, **Steam Deck `14,000 MB`**) alongside conservative VRAM/RAM sub-pool caps and Apple's **default `200 MB` cellular OTA prompt threshold**, ranking `topOffenders` tickets.
+   - Aggregates per-ticket `vramDeltaMb`, `ramDeltaMb`, `packageSizeDeltaMb`, and `shaderVariantDelta` across any Jira Fix Version (starting from clean `0` baselines on new projects, supporting `KB`/`MB`/`GB` label/ADF parsing while ignoring prose cap descriptions, and exposing a live Fix Version switcher on the Jira Project Page).
+   - Enforces **combined Unified Memory (`VRAM + RAM`) ceilings** for shared-pool hardware (**base PS5 `12,800 MB` (`12.5 GB`)**, **Xbox Series S parity `8,000 MB`**, **Switch `3,200 MB`**, **Steam Deck `14,000 MB`**) alongside conservative VRAM/RAM sub-pool caps and Apple's **default `200 MB` cellular OTA prompt threshold**, ranking platform-scoped `topOffenders` tickets.
 2. **Platform Certification Rule Matrix (`evaluate-platform-cert-checklist`)**
    - Evaluates 19 platform & studio release gates (18 mandatory platform gates + 1 iOS 200 MB cellular OTA studio UA gate) combining **official public Microsoft Learn Xbox GDK XR IDs (`XR-045`, `XR-046`, `XR-055`, `XR-074`)**, **CertGate canonical keys mapped to public Valve Steamworks Verified categories (`SDV-001`–`004`, incl. `>= 9px` min / `12px+` recommended legibility) and public Apple App Store Review Guidelines (`IOS-ATT-EULA`, `IOS-BG-001`, studio UA gate `IOS-OTA-200`)**, and **explicit NDA-safe Studio Compliance Templates** for Sony PS5 (`PS5-SAVE-01`, `PS5-CTRL-02`, `PS5-SUSP-03`, `PS5-NET-04`) and Nintendo Switch (`NSW-SLEEP-01`, `NSW-SAVE-02`, `NSW-CTRL-03`, `NSW-LEGAL-04`)—ensuring confidential NDA rule packs stay inside tenant-isolated Forge KVS with zero external egress.
 3. **Localization Placeholder & UI Overflow Guard (`validate-localization-safety`)**
-   - Validates `{0}`, `{name}`, `%s`, `%d`, `%1$s` placeholder multiset parity (ignoring `%%`, escaped `{{`/`}}`, and percentages like `"+20% damage"`, `"50%off"`, or `"{0}%off"`), `\n` / `<br>` newline parity, balanced rich-text markup (`<color>...</color>`, `<a href="...">...</a>`, `<span class="...">...</span>`, `<b>...</b>`, self-closing `<sprite name="...">`, and inline gamepad prompt glyphs `<A>` / `<LT>`), hard `maxChars` ceilings, and `de`/`ru` `1.35x` UI expansion ratios.
+   - Validates `{0}`, `{name}`, `%s`, `%d`, `%1$s` placeholder multiset parity (ignoring `%%`, escaped `{{`/`}}`, and percentages like `"+20% damage"`, `"50%off"`, or `"{0}%off"`, while still catching real `"{0}%s"` / `"%d개"` placeholders), `\n` / `<br>` newline parity, balanced rich-text markup (`<color>...</color>`, `<a href="...">...</a>`, `<span class="...">...</span>`, `<b>...</b>`, self-closing `<sprite name="...">`, and case-sensitive inline gamepad glyphs like `<b>Press <B></b>`), hard `maxChars` ceilings, and `de`/`ru` `1.35x` UI expansion ratios.
 4. **Immutable SHA-256 Waiver Hash Chain (`log-cert-waiver` & 1-Click UI Signing)**
    - Binds approver attribution strictly and fail-closed to the authenticated Forge invocation `context.accountId` across both Jira UI (`logWaiverFromUi`) and Rovo/MCP (`logCertWaiverAction`), enforces Jira project `EDIT_ISSUES`/`ADMINISTER_PROJECTS` permissions via `GET /rest/api/3/mypermissions`, chains records via `sha256(previousHash + canonicalPayload)`, protects existing state/waivers from accidental demo overwrite (`confirmOverwrite`), and enforces fail-closed tamper rejection on every audit.
 5. **Live Jira Cloud REST v3 Sync (`GET /rest/api/3/mypermissions` + `POST /rest/api/3/search/jql`)**
-   - Verifies caller Jira project permissions (`BROWSE_PROJECTS` for reads, `EDIT_ISSUES`/`ADMINISTER_PROJECTS` for writes) via `api.asUser().requestJira` before accessing Forge KVS, failing closed on `401`/`403`/`404` and `NEEDS_AUTHENTICATION` with zero KVS fallback leak or `api.asApp()` escalation. Supports `nextPageToken` pagination, explicit 200-issue truncation warnings, per-metric label/ADF parsing (`vram:+160mb`, `vram:+1.5gb`, `ota:+92mb`), cert tags (`PS5-SAVE-01:FAILED`, `XR-045`, `NSW-SAVE-02`), and Confluence Cloud sign-off URLs.
+   - Uses **`api.asUser().requestJira` exclusively** (zero `api.asApp()` calls or fallback anywhere in the codebase). Strictly fails closed on `GET /rest/api/3/mypermissions` before touching Forge KVS (`BROWSE_PROJECTS` for reads, `EDIT_ISSUES`/`ADMINISTER_PROJECTS` for writes); only after `BROWSE_PROJECTS` succeeds may a transient JQL outage degrade cleanly to KVS for that authorized caller. Supports `nextPageToken` pagination, explicit 200-issue truncation warnings, `KB`/`MB`/`GB` metric parsing, cert tags (`PS5-SAVE-01:FAILED`, `XR-045`, `NSW-SAVE-02`), and Confluence Cloud sign-off URLs.
 
 ## Documentation & Submission Assets
 
@@ -78,6 +78,8 @@ forge install --demo-site
 > ```yaml
 > app:
 >   id: ari:cloud:ecosystem::app/<your-app-id>
+>   runtime:
+>     name: nodejs24.x
 >   rovo:
 >     tag: certgate
 >     description: Deterministic game platform certification, unified memory, and localization guard
