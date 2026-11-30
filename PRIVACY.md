@@ -28,7 +28,7 @@ CertGate MCP does **not** write to or mutate Jira issues, does **not** access at
 
 All application state is stored exclusively inside Atlassian's tenant-isolated Forge Key-Value Store (`@forge/kvs`):
 
-- Jira project key, Fix Version label, and numeric hardware/OTA budget deltas (`vramDeltaMb`, `ramDeltaMb`, `packageSizeDeltaMb`, `shaderVariantDelta`)
+- Jira project key, Fix Version label, issue keys/summaries, and numeric hardware/OTA budget deltas (`vramDeltaMb`, `ramDeltaMb`, `packageSizeDeltaMb`, `shaderVariantDelta`)
 - Platform certification rule statuses (`PS5-*`, `XR-*`, `NSW-*`, `IOS-*`, `SDV-*`), linked Jira issue keys, and Confluence sign-off URLs
 - Optional localization key/string pairs submitted for placeholder and UI overflow checks
 - Certification waiver audit records containing the approving Atlassian `accountId`, timestamp, written rationale, optional expiry timestamp, and chained SHA-256 hashes

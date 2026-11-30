@@ -368,18 +368,19 @@ const ProjectPageApp = () => {
       </Inline>
 
       <Inline space="space.150" shouldWrap>
-        <Lozenge appearance={verdictAppearance(dashboard.budgetAudit.overallVerdict)}>
+        <Lozenge appearance={verdictAppearance(dashboard.budgetAudit.overallVerdict)} maxWidth="280px">
           BUDGET: {dashboard.budgetAudit.overallVerdict}
         </Lozenge>
-        <Lozenge appearance={verdictAppearance(dashboard.certAudit.overallVerdict)}>
+        <Lozenge appearance={verdictAppearance(dashboard.certAudit.overallVerdict)} maxWidth="280px">
           CERT MATRIX: {dashboard.certAudit.overallVerdict}
         </Lozenge>
-        <Lozenge appearance={dashboard.waiverChain.valid ? 'success' : 'danger'}>
+        <Lozenge appearance={dashboard.waiverChain.valid ? 'success' : 'danger'} maxWidth="280px">
           WAIVER CHAIN: {dashboard.waiverChain.valid ? 'SHA-256 VERIFIED' : 'TAMPERED'} (
           {dashboard.waiverChain.checkedCount})
         </Lozenge>
         {dashboard.jiraSync && (
           <Lozenge
+            maxWidth="280px"
             appearance={
               dashboard.jiraSync.truncated
                 ? 'warning'
@@ -606,7 +607,9 @@ const ProjectPageApp = () => {
                   <Text>
                     by {w.approverAccountId} — {w.rationale}
                   </Text>
-                  <Code>{w.recordHash.slice(0, 16)}…</Code>
+                  <Text>
+                    <Code>{w.recordHash.slice(0, 16)}…</Code>
+                  </Text>
                 </Inline>
               ))}
             </Stack>

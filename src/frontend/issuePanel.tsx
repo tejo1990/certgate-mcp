@@ -262,7 +262,9 @@ const IssuePanelApp = () => {
                     ? 'success'
                     : rule.status === 'FAILED'
                       ? 'danger'
-                      : 'information'
+                      : rule.status === 'MISSING_SIGNOFF' || rule.status === 'MISSING'
+                        ? 'warning'
+                        : 'information'
                 }
               >
                 {rule.ruleId}: {rule.status}
