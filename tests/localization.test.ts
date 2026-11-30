@@ -198,5 +198,29 @@ describe('validateLocalizationSafety', () => {
     expect(mismatchRes.overallVerdict).toBe('CERT_REJECT_RISK');
     expect(mismatchRes.violations.some((v) => v.code === 'PLACEHOLDER_MISMATCH')).toBe(true);
     expect(mismatchRes.violations.some((v) => v.code === 'UNBALANCED_MARKUP')).toBe(false);
+
+    // Real printf tokens with unit suffixes (%dms, %dpx, %dMB, %dx%d) MUST be extracted accurately
+    expect(extractPlaceholders('Latency: %dms | Width: %dpx | Size: %dMB | Grid: %dx%d')).toEqual([
+      '%d',
+      '%d',
+      '%d',
+      '%d',
+      '%d'
+    ]);
+    const unitDropRes = validateLocalizationSafety({
+      issueKey: 'GAME-211',
+      requiredLocales: ['en', 'de'],
+      entries: [
+        {
+          key: 'net.latency',
+          translations: {
+            en: 'Latency: %dms',
+            de: 'Latenz: 0ms'
+          }
+        }
+      ]
+    });
+    expect(unitDropRes.overallVerdict).toBe('CERT_REJECT_RISK');
+    expect(unitDropRes.violations.some((v) => v.code === 'PLACEHOLDER_MISMATCH')).toBe(true);
   });
 });

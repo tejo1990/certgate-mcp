@@ -210,12 +210,31 @@ resolver.define('getIssueCertSummary', async ({ payload, context }) => {
     evidence: state.evidence,
     waivers: state.waivers
   });
-  const waivedRuleIds = new Set(
-    certAudit.platforms
-      .flatMap((plat) => plat.evaluations)
-      .filter((ev) => ev.state === 'WAIVED')
-      .map((ev) => ev.ruleId)
+  const evalStateByRule = new Map(
+    certAudit.platforms.flatMap((plat) => plat.evaluations).map((ev) => [ev.ruleId, ev.state])
   );
+
+  const mapEvalStateToUiStatus = (
+    evalState: string | undefined,
+    fallback: string
+  ): string => {
+    switch (evalState) {
+      case 'PASS':
+        return 'VERIFIED';
+      case 'WAIVED':
+        return 'WAIVED';
+      case 'BLOCKED_MISSING_SIGNOFF':
+        return 'MISSING_SIGNOFF';
+      case 'BLOCKED_FAILED':
+        return 'FAILED';
+      case 'BLOCKED_IN_PROGRESS':
+        return 'IN_PROGRESS';
+      case 'BLOCKED_MISSING':
+        return 'MISSING';
+      default:
+        return fallback;
+    }
+  };
 
   const linkedRules = state.evidence
     .filter(
@@ -223,11 +242,10 @@ resolver.define('getIssueCertSummary', async ({ payload, context }) => {
         (!e.fixVersion || e.fixVersion === effectiveFixVersion) &&
         e.jiraIssueKeys.includes(issueKey)
     )
-    .map((e) =>
-      waivedRuleIds.has(e.ruleId)
-        ? { ...e, status: 'WAIVED' as const }
-        : e
-    );
+    .map((e) => ({
+      ...e,
+      status: mapEvalStateToUiStatus(evalStateByRule.get(e.ruleId), e.status)
+    }));
   const localeEntries: LocaleEntryInput[] = state.localeSamplesByIssue[issueKey] ?? [];
   const localeAudit =
     localeEntries.length > 0

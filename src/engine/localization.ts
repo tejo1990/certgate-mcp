@@ -38,12 +38,18 @@ export function extractPlaceholders(text: string): string[] {
     tokens.push(`{${match[1]}}`);
   }
 
-  // Negative lookbehind `(?<!\d)` plus negative lookahead `(?![a-zA-Z])` skips percentage words
-  // ("50%off", "{0}%off", "{bonus}%crit", "20%up", "10%sec") while still accurately extracting
-  // real printf specifiers adjacent to braces or CJK text ("{0}%s", "{level}%d", "%d개", "%1$s").
+  // Negative lookbehind `(?<!\d)` skips digit-prefixed percentages ("50%off", "20%up", "100%crit").
+  // For brace-prefixed percentages ("{0}%off", "{bonus}%crit"), skip only when `%` immediately
+  // follows `}` AND is followed by an ASCII word letter—preserving real printf tokens with unit
+  // suffixes ("%dms", "%dpx", "%dMB", "%dx%d") and brace-adjacent tokens ("{0}%s", "{level}%d").
   const printfRegex =
-    /(?<!\d)%(?:\d+\$)?[-+#0]*(?:\d+|\*)?(?:\.(?:\d+|\*))?(?:hh|h|ll|l|z|t)?[diuoxXfFeEgGaAcsp](?![a-zA-Z])/g;
+    /(?<!\d)%(?:\d+\$)?[-+#0]*(?:\d+|\*)?(?:\.(?:\d+|\*))?(?:hh|h|ll|l|z|t)?[diuoxXfFeEgGaAcsp]/g;
   while ((match = printfRegex.exec(sanitized)) !== null) {
+    const prevChar = match.index > 0 ? sanitized[match.index - 1] : '';
+    const nextChar = sanitized[match.index + match[0].length] ?? '';
+    if (prevChar === '}' && /[a-zA-Z]/.test(nextChar)) {
+      continue;
+    }
     tokens.push(match[0]);
   }
 

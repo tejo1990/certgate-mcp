@@ -111,7 +111,9 @@ export async function upsertTicketBudget(
   }
   return saveProjectState({
     ...state,
-    tickets: nextTickets
+    tickets: nextTickets,
+    // Mark as user-modified so manual Issue Panel edits are protected from accidental demo reset
+    seededDemo: false
   });
 }
 

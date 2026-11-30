@@ -265,6 +265,12 @@ describe('Forge Rovo/MCP action handlers (with mocked Forge KVS)', () => {
     // Non-string/missing fields return clean validation errors instead of raw TypeError
     await expect(
       logCertWaiverAction(
+        { fixVersion: 'Patch 1.4.0', ruleId: 'SDV-001', rationale: 'Missing projectKey validation test.' },
+        { accountId: 'acc-admin' }
+      )
+    ).rejects.toThrow(/projectKey is required/);
+    await expect(
+      logCertWaiverAction(
         { projectKey: 'SECRET' } as unknown as Parameters<typeof logCertWaiverAction>[0],
         { accountId: 'acc-admin' }
       )

@@ -338,10 +338,10 @@ export async function logCertWaiverAction(
   context?: ForgeActionContext
 ) {
   const p = payload ?? {};
-  const projectKey =
-    typeof p.projectKey === 'string' && p.projectKey.trim().length > 0
-      ? p.projectKey.trim().toUpperCase()
-      : 'GAME';
+  const projectKey = typeof p.projectKey === 'string' ? p.projectKey.trim().toUpperCase() : '';
+  if (!projectKey) {
+    throw new Error('projectKey is required for a certification waiver.');
+  }
   // Security invariant: derive approver identity strictly from platform-signed Forge `context`
   // AND enforce caller Jira WRITE permissions for the target project before mutating KVS.
   const approverAccountId = extractCallerAccountId(context);

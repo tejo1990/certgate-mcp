@@ -369,6 +369,32 @@ describe('5-platform summary matrix cards & logWaiverFromUi resolver', () => {
     expect(saved15.entry.fixVersion).toBe('Patch 1.5.0');
     expect(saved15.entry.summary).toBe('Next-Gen Water Shader Pass');
 
+    // Manual Issue Panel edit sets seededDemo=false so hasProtectedKvsData protects it even with 0 waivers
+    const afterManualEditDash = (await dashFn({ payload: {}, context: baseCtx })) as {
+      hasProtectedKvsData: boolean;
+    };
+    expect(afterManualEditDash.hasProtectedKvsData).toBe(true);
+    await expect(seedFn({ payload: {}, context: baseCtx })).rejects.toThrow(
+      /Refusing to overwrite existing CertGate state/
+    );
+
+    // Ticket verified as Done without mandatory Confluence sign-off MUST report MISSING_SIGNOFF (never green VERIFIED)
+    const stateRaw = memoryKvs.get('certgate:project:GAME') as {
+      evidence: Array<{ ruleId: string; fixVersion?: string; status: string; jiraIssueKeys: string[]; confluenceSignoffUrl?: string }>;
+    };
+    stateRaw.evidence.push({
+      ruleId: 'PS5-SAVE-01',
+      fixVersion: 'Patch 1.5.0',
+      status: 'VERIFIED',
+      jiraIssueKeys: ['GAME-500']
+    });
+    const missingSignoffSummary = (await summaryFn({ payload: {}, context: baseCtx })) as {
+      linkedRules: Array<{ ruleId: string; status: string }>;
+    };
+    expect(missingSignoffSummary.linkedRules.find((r) => r.ruleId === 'PS5-SAVE-01')?.status).toBe(
+      'MISSING_SIGNOFF'
+    );
+
     // Patch 1.4.0 budget MUST remain untouched by the Patch 1.5.0 save (still 5 demo tickets, not 6)
     const patch14Dash = (await dashFn({
       payload: { fixVersion: 'Patch 1.4.0' },
