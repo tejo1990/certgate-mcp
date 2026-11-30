@@ -140,4 +140,39 @@ describe('validateLocalizationSafety', () => {
     expect(result.overallVerdict).toBe('CERT_PASS');
     expect(result.violations).toEqual([]);
   });
+
+  it('handles space-separated HTML/TMP tag attributes (<a href="...">, <span class="...">, <sprite name="coin">) and placeholder-prefixed percentages ({0}%off, {bonus}%crit)', () => {
+    expect(
+      extractPlaceholders('Deal {0}%off, +{bonus}%crit, {pct}%up, {val}%sec, {dmg}%dmg')
+    ).toEqual(['{0}', '{bonus}', '{dmg}', '{pct}', '{val}']);
+
+    expect(
+      findUnbalancedMarkup(
+        'Read <a href="https://example.com/terms">Terms</a> and <span class="crit">100</span> <sprite name="coin"> <icon name="gold" />'
+      )
+    ).toBeNull();
+    expect(findUnbalancedMarkup('<a href="https://example.com/terms">Unclosed link')).toContain(
+      'Unclosed'
+    );
+
+    const result = validateLocalizationSafety({
+      issueKey: 'GAME-209',
+      requiredLocales: ['en', 'ko', 'ja', 'de'],
+      entries: [
+        {
+          key: 'store.promo_link',
+          maxChars: 36,
+          translations: {
+            en: '<a href="https://example.com/sale">{0}%off</a> <sprite name="coin">',
+            ko: '<a href="https://example.com/sale">{0}%off</a> <sprite name="coin">',
+            ja: '<a href="https://example.com/sale">{0}%off</a> <sprite name="coin">',
+            de: '<a href="https://example.com/sale">{0}%off</a> <sprite name="coin">'
+          }
+        }
+      ]
+    });
+
+    expect(result.overallVerdict).toBe('CERT_PASS');
+    expect(result.violations).toEqual([]);
+  });
 });

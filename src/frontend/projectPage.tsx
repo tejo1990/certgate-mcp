@@ -616,7 +616,7 @@ const ProjectPageApp = () => {
                     </Lozenge>
                   </Inline>
                   <ProgressBar
-                    appearance={m.status === 'FAIL' ? 'default' : 'success'}
+                    appearance={m.status === 'PASS' ? 'success' : 'default'}
                     value={Math.min(1, m.utilizationRatio)}
                   />
                 </Stack>

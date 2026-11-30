@@ -38,11 +38,11 @@ export function extractPlaceholders(text: string): string[] {
     tokens.push(`{${match[1]}}`);
   }
 
-  // Negative lookbehind `(?<!\d)` prevents digit-prefixed percentages ("50%off", "20%up",
-  // "20%down", "100%crit", "10%sec") from falsely matching printf specifiers, and omitting
-  // space (' ') from flags prevents "+20% damage" / "100% critical" false positives.
+  // Negative lookbehind `(?<![\d}])` prevents digit- or brace-prefixed percentages ("50%off",
+  // "{0}%off", "{bonus}%crit", "20%up", "10%sec") from falsely matching printf specifiers,
+  // while omitting space (' ') from flags prevents "+20% damage" / "100% critical" false positives.
   const printfRegex =
-    /(?<!\d)%(?:\d+\$)?[-+#0]*(?:\d+|\*)?(?:\.(?:\d+|\*))?(?:hh|h|ll|l|z|t)?[diuoxXfFeEgGaAcsp]/g;
+    /(?<![\d}])%(?:\d+\$)?[-+#0]*(?:\d+|\*)?(?:\.(?:\d+|\*))?(?:hh|h|ll|l|z|t)?[diuoxXfFeEgGaAcsp]/g;
   while ((match = printfRegex.exec(sanitized)) !== null) {
     tokens.push(match[0]);
   }
@@ -102,14 +102,20 @@ function isGamepadPromptToken(
   return !closePattern.test(fullText);
 }
 
+// Matches both Unity TMP `=` attributes (<color=#FF0000>) and standard space-separated HTML/TMP
+// attributes (<a href="https://...">, <span class="crit">, <sprite name="coin">, <icon name="x" />).
+function createRichTextTagRegex(): RegExp {
+  return /<(\/?)([a-zA-Z][a-zA-Z0-9_-]*)((?:=|\s+)(?:[^>"']|"[^"]*"|'[^']*')*?)?\s*(\/?)>/g;
+}
+
 /**
- * Verifies balanced rich-text tags common in Unity TextMeshPro / Unreal RichTextBlock
- * (e.g., <color=#FF0000>...</color>, <b>...</b>, <i>...</i>) while permitting inline
- * self-contained controller prompt glyphs like <A> or <LT>.
+ * Verifies balanced rich-text tags common in Unity TextMeshPro / Unreal RichTextBlock / HTML
+ * (e.g., <color=#FF0000>...</color>, <a href="...">...</a>, <b>...</b>) while permitting inline
+ * self-contained controller prompt glyphs like <A> or <LT> and self-closing <sprite name="...">.
  */
 export function findUnbalancedMarkup(text: string): string | null {
   const stack: string[] = [];
-  const tagRegex = /<(\/?)([a-zA-Z][a-zA-Z0-9_-]*)(=[^>]*)?\s*(\/?)>/g;
+  const tagRegex = createRichTextTagRegex();
   let match: RegExpExecArray | null;
 
   while ((match = tagRegex.exec(text)) !== null) {
@@ -142,10 +148,10 @@ export function findUnbalancedMarkup(text: string): string | null {
 }
 
 function visibleTextLength(text: string): number {
-  // Strip rich-text markup tags so layout checks measure rendered glyphs,
+  // Strip rich-text markup tags (including space-attributed <a href="..."> and <sprite name="...">)
   // while counting inline controller prompt glyphs (e.g., <A>, <LT>) as 1 visible icon char.
   const withoutMarkup = text.replace(
-    /<(\/?)([a-zA-Z][a-zA-Z0-9_-]*)(=[^>]*)?\s*(\/?)>/g,
+    createRichTextTagRegex(),
     (_full, slash: string, rawTagName: string, attrs: string | undefined) => {
       if (isGamepadPromptToken(rawTagName, Boolean(attrs), slash === '/', text)) {
         return '■';

@@ -116,11 +116,16 @@ describe('evaluatePlatformCertChecklist', () => {
     expect(tamperedResult.blockingRules[0]?.ruleId).toBe('SDV-001');
   });
 
-  it('isolates evidence by fixVersion, rejects non-Atlassian wiki hosts, matches projectKey case-insensitively, and tags IOS-OTA-200 / SDV-002 accurately', () => {
+  it('isolates evidence by fixVersion, rejects non-Atlassian wiki hosts, matches projectKey case-insensitively, and tags IOS-OTA-200 / SDV-002 / XR-046 / NDA-safe NSW templates accurately', () => {
     const iosOtaRule = CERT_RULE_MATRIX.find((r) => r.ruleId === 'IOS-OTA-200')!;
     expect(iosOtaRule.severity).toBe('STUDIO_RELEASE_GATE');
     const sdvFontRule = CERT_RULE_MATRIX.find((r) => r.ruleId === 'SDV-002')!;
     expect(sdvFontRule.requirement).toContain('9px');
+    const xr046Rule = CERT_RULE_MATRIX.find((r) => r.ruleId === 'XR-046')!;
+    expect(xr046Rule.requirement).toContain('16-character Modern Gamertag');
+    // NDA safety invariant: no proprietary Nintendo SDK symbols in public MIT templates
+    const allRuleText = CERT_RULE_MATRIX.map((r) => `${r.title} ${r.requirement}`).join(' ');
+    expect(allRuleText).not.toMatch(/fs::Commit|nn::fs|Controller Support Applet/i);
 
     // Non-Atlassian spoofed /wiki/ host must NOT satisfy Confluence Cloud sign-off
     const spoofedSignoff = evaluatePlatformCertChecklist({

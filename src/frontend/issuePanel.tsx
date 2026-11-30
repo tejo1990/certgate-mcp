@@ -52,6 +52,12 @@ interface IssueCertSummary {
     platform: string;
     breachedMetrics: string[];
   }>;
+  jiraSync?: {
+    mode: string;
+    liveIssueCount: number;
+    truncated?: boolean;
+    warning?: string;
+  };
 }
 
 function verdictAppearance(verdict: string): 'success' | 'warning' | 'danger' {
@@ -176,6 +182,12 @@ const IssuePanelApp = () => {
         </SectionMessage>
       )}
 
+      {data.jiraSync?.warning && (
+        <SectionMessage appearance="warning" title="Jira Live Sync Notice">
+          <Text>{data.jiraSync.warning}</Text>
+        </SectionMessage>
+      )}
+
       {errorMessage && (
         <SectionMessage appearance="error" title="Input or Sync Error">
           <Text>{errorMessage}</Text>
@@ -267,7 +279,7 @@ const IssuePanelApp = () => {
             <Lozenge appearance={verdictAppearance(data.localeAudit.overallVerdict)}>
               {data.localeAudit.overallVerdict}
             </Lozenge>
-            <Badge appearance="important">{data.localeAudit.criticalCount}</Badge>
+            <Badge appearance="danger">{data.localeAudit.criticalCount}</Badge>
           </Inline>
           {data.localeAudit.violations.slice(0, 5).map((v, idx) => (
             <Text key={`${v.key}-${v.locale}-${idx}`}>

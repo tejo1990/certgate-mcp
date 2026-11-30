@@ -71,7 +71,7 @@ export const CERT_RULE_MATRIX: readonly CertRuleDefinition[] = [
     authority: 'XBOX_XR',
     title: 'Display Name and Gamerpic Rendering',
     requirement:
-      'Display Modern or Classic Gamertag accurately with full Unicode support and 16-character suffix handling.',
+      'Display Modern or Classic Gamertag accurately with full Unicode support and up to 16-character Modern Gamertag rendering (12-char base + # + numeric suffix).',
     requiresConfluenceSignoff: false,
     severity: 'MANDATORY'
   },
@@ -113,7 +113,7 @@ export const CERT_RULE_MATRIX: readonly CertRuleDefinition[] = [
     authority: 'NINTENDO_LOTCHECK',
     title: 'Atomic Save Commit & Power-Loss Warning (Studio Lotcheck Template)',
     requirement:
-      'All save commits use atomic fs::Commit calls and display compliant save-icon warnings.',
+      'All save writes use atomic platform save-commit operations and display compliant save-icon warnings.',
     requiresConfluenceSignoff: true,
     severity: 'MANDATORY'
   },
@@ -121,9 +121,9 @@ export const CERT_RULE_MATRIX: readonly CertRuleDefinition[] = [
     ruleId: 'NSW-CTRL-03',
     platform: 'SWITCH',
     authority: 'NINTENDO_LOTCHECK',
-    title: 'Controller Applet on Detachment (Studio Lotcheck Template)',
+    title: 'Controller Reconnection Prompt on Detachment (Studio Lotcheck Template)',
     requirement:
-      'Invoke native Controller Support Applet when active Joy-Con or Pro Controller detaches.',
+      'Invoke the native controller pairing prompt cleanly when an active wireless controller detaches.',
     requiresConfluenceSignoff: false,
     severity: 'MANDATORY'
   },
