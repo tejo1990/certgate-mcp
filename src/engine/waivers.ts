@@ -19,11 +19,15 @@ export function createCertWaiverRecord(
   input: CreateWaiverInput,
   previousHash: string = GENESIS_WAIVER_HASH
 ): CertWaiverRecord {
-  const projectKey = input.projectKey.trim();
-  const fixVersion = input.fixVersion.trim();
-  const ruleId = input.ruleId.trim().toUpperCase();
-  const approverAccountId = input.approverAccountId.trim();
-  const rationale = input.rationale.trim();
+  if (!input || typeof input !== 'object') {
+    throw new Error('Waiver input payload is required.');
+  }
+  const projectKey = typeof input.projectKey === 'string' ? input.projectKey.trim() : '';
+  const fixVersion = typeof input.fixVersion === 'string' ? input.fixVersion.trim() : '';
+  const ruleId = typeof input.ruleId === 'string' ? input.ruleId.trim().toUpperCase() : '';
+  const approverAccountId =
+    typeof input.approverAccountId === 'string' ? input.approverAccountId.trim() : '';
+  const rationale = typeof input.rationale === 'string' ? input.rationale.trim() : '';
 
   if (!projectKey) throw new Error('projectKey is required for a certification waiver.');
   if (!fixVersion) throw new Error('fixVersion is required for a certification waiver.');
@@ -38,8 +42,10 @@ export function createCertWaiverRecord(
       `Waiver rationale must be at least ${MIN_WAIVER_RATIONALE_LENGTH} characters (got ${rationale.length}).`
     );
   }
-  if (input.expiresAt !== undefined && Number.isNaN(Date.parse(input.expiresAt))) {
-    throw new Error(`Invalid expiresAt ISO timestamp: "${input.expiresAt}".`);
+  if (input.expiresAt !== undefined) {
+    if (typeof input.expiresAt !== 'string' || Number.isNaN(Date.parse(input.expiresAt))) {
+      throw new Error(`Invalid expiresAt ISO timestamp: "${String(input.expiresAt)}".`);
+    }
   }
 
   const createdAt = input.createdAt ?? new Date().toISOString();

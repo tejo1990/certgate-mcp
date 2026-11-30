@@ -13,7 +13,7 @@ import {
   getProjectState,
   seedDemoProjectState
 } from '../storage/certStore';
-import { syncProjectStateWithJira } from '../jira/liveSync';
+import { assertJiraProjectAccess, syncProjectStateWithJira } from '../jira/liveSync';
 
 interface ForgeActionContext {
   accountId?: string;
@@ -152,21 +152,29 @@ function parseLocalesList(raw: unknown): string[] | undefined {
   return undefined;
 }
 
-export async function auditMilestoneBudgetsAction(payload: {
-  projectKey: string;
+export async function auditMilestoneBudgetsAction(payload?: {
+  projectKey?: string;
   fixVersion?: string;
   targetPlatforms?: string | string[];
 }) {
-  const projectKey = payload.projectKey?.trim().toUpperCase() || 'GAME';
+  const p = payload ?? {};
+  const projectKey =
+    typeof p.projectKey === 'string' && p.projectKey.trim().length > 0
+      ? p.projectKey.trim().toUpperCase()
+      : 'GAME';
+  await assertJiraProjectAccess(projectKey, 'BROWSE');
   const kvsState = await getProjectState(projectKey);
-  const fixVersion = payload.fixVersion?.trim() || kvsState.fixVersion;
+  const fixVersion =
+    typeof p.fixVersion === 'string' && p.fixVersion.trim().length > 0
+      ? p.fixVersion.trim()
+      : kvsState.fixVersion;
   const { state, syncMeta } = await syncProjectStateWithJira({
     projectKey,
     fixVersion,
     kvsState
   });
-  const targetPlatforms = payload.targetPlatforms
-    ? parsePlatformsParam(payload.targetPlatforms)
+  const targetPlatforms = p.targetPlatforms
+    ? parsePlatformsParam(p.targetPlatforms)
     : state.targetPlatforms;
 
   const scopedBaseline =
@@ -201,21 +209,29 @@ export async function auditMilestoneBudgetsAction(payload: {
   };
 }
 
-export async function evaluatePlatformCertChecklistAction(payload: {
-  projectKey: string;
+export async function evaluatePlatformCertChecklistAction(payload?: {
+  projectKey?: string;
   fixVersion?: string;
   platforms?: string | string[];
 }) {
-  const projectKey = payload.projectKey?.trim().toUpperCase() || 'GAME';
+  const p = payload ?? {};
+  const projectKey =
+    typeof p.projectKey === 'string' && p.projectKey.trim().length > 0
+      ? p.projectKey.trim().toUpperCase()
+      : 'GAME';
+  await assertJiraProjectAccess(projectKey, 'BROWSE');
   const kvsState = await getProjectState(projectKey);
-  const fixVersion = payload.fixVersion?.trim() || kvsState.fixVersion;
+  const fixVersion =
+    typeof p.fixVersion === 'string' && p.fixVersion.trim().length > 0
+      ? p.fixVersion.trim()
+      : kvsState.fixVersion;
   const { state, syncMeta } = await syncProjectStateWithJira({
     projectKey,
     fixVersion,
     kvsState
   });
-  const platforms = payload.platforms
-    ? parsePlatformsParam(payload.platforms)
+  const platforms = p.platforms
+    ? parsePlatformsParam(p.platforms)
     : state.targetPlatforms;
 
   const checklist = evaluatePlatformCertChecklist({
@@ -234,24 +250,29 @@ export async function evaluatePlatformCertChecklistAction(payload: {
   };
 }
 
-export async function validateLocalizationSafetyAction(payload: {
-  issueKey: string;
+export async function validateLocalizationSafetyAction(payload?: {
+  issueKey?: string;
   projectKey?: string;
   localeEntriesJson?: string | LocaleEntryInput[];
   requiredLocales?: string | string[];
   sourceLocale?: string;
 }) {
-  const issueKey = payload.issueKey?.trim().toUpperCase();
+  const p = payload ?? {};
+  const issueKey = typeof p.issueKey === 'string' ? p.issueKey.trim().toUpperCase() : '';
   if (!issueKey) {
     throw new Error('issueKey is required.');
   }
 
   let entries: LocaleEntryInput[];
-  if (payload.localeEntriesJson !== undefined && payload.localeEntriesJson !== '') {
-    entries = parseLocaleEntriesParam(payload.localeEntriesJson);
+  if (p.localeEntriesJson !== undefined && p.localeEntriesJson !== '') {
+    entries = parseLocaleEntriesParam(p.localeEntriesJson);
   } else {
     const inferredProject =
-      payload.projectKey?.trim().toUpperCase() || issueKey.split('-')[0] || 'GAME';
+      (typeof p.projectKey === 'string' && p.projectKey.trim().toUpperCase()) ||
+      issueKey.split('-')[0] ||
+      'GAME';
+    // Enforce Jira browse permission before reading tenant KVS localization samples
+    await assertJiraProjectAccess(inferredProject, 'BROWSE');
     const state = await getProjectState(inferredProject);
     entries = state.localeSamplesByIssue[issueKey] ?? [];
     if (entries.length === 0) {
@@ -263,28 +284,32 @@ export async function validateLocalizationSafetyAction(payload: {
 
   return validateLocalizationSafety({
     issueKey,
-    sourceLocale: payload.sourceLocale || 'en',
-    requiredLocales: parseLocalesList(payload.requiredLocales),
+    sourceLocale: typeof p.sourceLocale === 'string' && p.sourceLocale.trim() ? p.sourceLocale : 'en',
+    requiredLocales: parseLocalesList(p.requiredLocales),
     entries
   });
 }
 
 export async function logCertWaiverAction(
-  payload: {
-    projectKey: string;
-    fixVersion: string;
-    ruleId: string;
-    rationale: string;
+  payload?: {
+    projectKey?: string;
+    fixVersion?: string;
+    ruleId?: string;
+    rationale?: string;
     expiresAt?: string;
     context?: ForgeActionContext;
   },
   context?: ForgeActionContext
 ) {
-  const projectKey = payload.projectKey?.trim().toUpperCase() || 'GAME';
+  const p = payload ?? {};
+  const projectKey =
+    typeof p.projectKey === 'string' && p.projectKey.trim().length > 0
+      ? p.projectKey.trim().toUpperCase()
+      : 'GAME';
   // Security invariant: derive approver identity strictly from authenticated Forge invocation context
-  // (checking both handler `context` and Rovo `payload.context`; never trust user-supplied approverAccountId).
+  // AND enforce caller Jira WRITE permissions for the target project before mutating KVS.
   const approverAccountId = extractCallerAccountId(
-    payload as unknown as Record<string, unknown>,
+    p as unknown as Record<string, unknown>,
     context
   );
   if (!approverAccountId) {
@@ -292,14 +317,20 @@ export async function logCertWaiverAction(
       'Authenticated Atlassian accountId in Forge invocation context is required to sign a certification waiver.'
     );
   }
+  await assertJiraProjectAccess(projectKey, 'WRITE');
+
+  const fixVersion = typeof p.fixVersion === 'string' ? p.fixVersion : '';
+  const ruleId = typeof p.ruleId === 'string' ? p.ruleId : '';
+  const rationale = typeof p.rationale === 'string' ? p.rationale : '';
+  const expiresAt = typeof p.expiresAt === 'string' ? p.expiresAt.trim() || undefined : undefined;
 
   const { waiver, state } = await appendProjectWaiver({
     projectKey,
-    fixVersion: payload.fixVersion,
-    ruleId: payload.ruleId,
+    fixVersion,
+    ruleId,
     approverAccountId,
-    rationale: payload.rationale,
-    expiresAt: payload.expiresAt?.trim() || undefined
+    rationale,
+    expiresAt
   });
 
   return {
@@ -310,13 +341,32 @@ export async function logCertWaiverAction(
   };
 }
 
-export async function seedDemoMilestoneAction(payload: {
-  projectKey?: string;
-  confirmOverwrite?: boolean;
-}) {
-  const projectKey = payload.projectKey?.trim().toUpperCase() || 'GAME';
+export async function seedDemoMilestoneAction(
+  payload?: {
+    projectKey?: string;
+    confirmOverwrite?: boolean;
+    context?: ForgeActionContext;
+  },
+  context?: ForgeActionContext
+) {
+  const p = payload ?? {};
+  const projectKey =
+    typeof p.projectKey === 'string' && p.projectKey.trim().length > 0
+      ? p.projectKey.trim().toUpperCase()
+      : 'GAME';
+  const callerAccountId = extractCallerAccountId(
+    p as unknown as Record<string, unknown>,
+    context
+  );
+  if (!callerAccountId) {
+    throw new Error(
+      'Authenticated Atlassian accountId in Forge invocation context is required to seed CertGate demo state.'
+    );
+  }
+  await assertJiraProjectAccess(projectKey, 'WRITE');
+
   const state = await seedDemoProjectState(projectKey, {
-    confirmOverwrite: Boolean(payload.confirmOverwrite)
+    confirmOverwrite: Boolean(p.confirmOverwrite)
   });
   const budgets = auditMilestoneBudgets({
     projectKey: state.projectKey,

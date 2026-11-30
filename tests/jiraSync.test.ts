@@ -33,11 +33,29 @@ vi.mock('@forge/kvs', () => ({
   }
 }));
 
-import { syncProjectStateWithJira } from '../src/jira/liveSync';
+import {
+  JiraAuthorizationError,
+  assertJiraProjectAccess,
+  syncProjectStateWithJira
+} from '../src/jira/liveSync';
 import {
   auditMilestoneBudgetsAction,
   evaluatePlatformCertChecklistAction
 } from '../src/actions';
+
+function makePermissionsResponse(perms: {
+  browse?: boolean;
+  edit?: boolean;
+  admin?: boolean;
+} = { browse: true, edit: true, admin: true }) {
+  return makeJsonResponse({
+    permissions: {
+      BROWSE_PROJECTS: { havePermission: Boolean(perms.browse) },
+      EDIT_ISSUES: { havePermission: Boolean(perms.edit) },
+      ADMINISTER_PROJECTS: { havePermission: Boolean(perms.admin) }
+    }
+  });
+}
 
 function makeJsonResponse(body: unknown, status = 200) {
   return {
@@ -254,8 +272,9 @@ describe('syncProjectStateWithJira (@forge/api asUser-first mocked)', () => {
     memoryKvs.clear();
   });
 
-  it('uses api.asUser() first, paginates POST /rest/api/3/search/jql via nextPageToken, and flows into actions', async () => {
+  it('uses api.asUser() first, verifies mypermissions, paginates POST /rest/api/3/search/jql via nextPageToken, and flows into actions', async () => {
     requestJiraAsUserMock
+      .mockResolvedValueOnce(makePermissionsResponse())
       .mockResolvedValueOnce(
         makeJsonResponse({
           issues: [
@@ -296,10 +315,11 @@ describe('syncProjectStateWithJira (@forge/api asUser-first mocked)', () => {
       targetPlatforms: 'IOS'
     });
 
-    expect(requestJiraAsUserMock).toHaveBeenCalledTimes(2);
+    expect(requestJiraAsUserMock).toHaveBeenCalledTimes(3);
     expect(requestJiraAsAppMock).not.toHaveBeenCalled();
-    expect(requestJiraAsUserMock.mock.calls[0]?.[0]).toBe('/rest/api/3/search/jql');
-    const secondPayload = JSON.parse(String(requestJiraAsUserMock.mock.calls[1]?.[1]?.body));
+    expect(String(requestJiraAsUserMock.mock.calls[0]?.[0])).toContain('/rest/api/3/mypermissions');
+    expect(requestJiraAsUserMock.mock.calls[1]?.[0]).toBe('/rest/api/3/search/jql');
+    const secondPayload = JSON.parse(String(requestJiraAsUserMock.mock.calls[2]?.[1]?.body));
     expect(secondPayload.nextPageToken).toBe('page-2-tok');
 
     expect(budgetRes.jiraSync.mode).toBe('LIVE_FIX_VERSION');
@@ -310,22 +330,24 @@ describe('syncProjectStateWithJira (@forge/api asUser-first mocked)', () => {
     const iosOta = budgetRes.platforms[0]!.metrics.find((m) => m.metric === 'packageSizeMb')!;
     expect(iosOta.projectedTotal).toBe(215);
 
-    requestJiraAsUserMock.mockResolvedValueOnce(
-      makeJsonResponse({
-        issues: [
-          {
-            key: 'GAME-702',
-            fields: {
-              summary: 'Steam Deck Glyph Pass',
-              labels: ['SDV-001', 'SDV-002', 'SDV-003', 'SDV-004'],
-              status: { name: 'Done', statusCategory: { key: 'done' } },
-              fixVersions: [{ name: 'Patch 1.4.0' }]
+    requestJiraAsUserMock
+      .mockResolvedValueOnce(makePermissionsResponse())
+      .mockResolvedValueOnce(
+        makeJsonResponse({
+          issues: [
+            {
+              key: 'GAME-702',
+              fields: {
+                summary: 'Steam Deck Glyph Pass',
+                labels: ['SDV-001', 'SDV-002', 'SDV-003', 'SDV-004'],
+                status: { name: 'Done', statusCategory: { key: 'done' } },
+                fixVersions: [{ name: 'Patch 1.4.0' }]
+              }
             }
-          }
-        ],
-        isLast: true
-      })
-    );
+          ],
+          isLast: true
+        })
+      );
 
     const certRes = await evaluatePlatformCertChecklistAction({
       projectKey: 'GAME',
@@ -336,23 +358,22 @@ describe('syncProjectStateWithJira (@forge/api asUser-first mocked)', () => {
     expect(certRes.overallVerdict).toBe('CERT_PASS');
   });
 
-  it('never escalates to api.asApp() on HTTP 403 permission denial from api.asUser()', async () => {
+  it('fails closed without escalating to api.asApp() or leaking KVS state on HTTP 403 permission denial', async () => {
     requestJiraAsUserMock.mockResolvedValueOnce(
       makeJsonResponse({ errorMessages: ['Forbidden'] }, 403)
     );
 
-    const kvsState = buildPatch14DemoSeed('GAME');
-    const { syncMeta } = await syncProjectStateWithJira({
-      projectKey: 'SECRET',
-      fixVersion: 'Patch 1.4.0',
-      kvsState
-    });
+    const kvsState = buildPatch14DemoSeed('SECRET');
+    await expect(
+      syncProjectStateWithJira({
+        projectKey: 'SECRET',
+        fixVersion: 'Patch 1.4.0',
+        kvsState
+      })
+    ).rejects.toThrow(JiraAuthorizationError);
 
     expect(requestJiraAsUserMock).toHaveBeenCalledTimes(1);
     expect(requestJiraAsAppMock).not.toHaveBeenCalled();
-    expect(syncMeta.mode).toBe('KVS_FALLBACK');
-    expect(syncMeta.authContext).toBe('asUser');
-    expect(syncMeta.warning).toContain('HTTP 403');
   });
 
   it('falls back to api.asApp() only when no user context exists, and scans tagged project issues on HTTP 400', async () => {
@@ -412,23 +433,41 @@ describe('syncProjectStateWithJira (@forge/api asUser-first mocked)', () => {
     expect(state.tickets).toHaveLength(5);
   });
 
-  it('never escalates NEEDS_AUTHENTICATION_ERR from api.asUser() to api.asApp()', async () => {
+  it('fails closed without escalating to api.asApp() or leaking KVS state on NEEDS_AUTHENTICATION_ERR', async () => {
     requestJiraAsUserMock.mockRejectedValueOnce(
       new Error('NEEDS_AUTHENTICATION_ERR: User has not granted OAuth consent')
     );
 
-    const kvsState = buildPatch14DemoSeed('GAME');
-    const { syncMeta } = await syncProjectStateWithJira({
-      projectKey: 'GAME',
-      fixVersion: 'Patch 1.4.0',
-      kvsState
-    });
+    const kvsState = buildPatch14DemoSeed('SECRET');
+    await expect(
+      syncProjectStateWithJira({
+        projectKey: 'SECRET',
+        fixVersion: 'Patch 1.4.0',
+        kvsState
+      })
+    ).rejects.toThrow(JiraAuthorizationError);
 
     expect(requestJiraAsUserMock).toHaveBeenCalledTimes(1);
     expect(requestJiraAsAppMock).not.toHaveBeenCalled();
-    expect(syncMeta.mode).toBe('KVS_FALLBACK');
-    expect(syncMeta.authContext).toBe('none');
-    expect(syncMeta.warning).toContain('NEEDS_AUTHENTICATION_ERR');
+  });
+
+  it('enforces BROWSE_PROJECTS and EDIT_ISSUES/ADMINISTER_PROJECTS via assertJiraProjectAccess', async () => {
+    // 1. Read-only user: BROWSE passes, WRITE fails closed
+    requestJiraAsUserMock.mockResolvedValueOnce(
+      makePermissionsResponse({ browse: true, edit: false, admin: false })
+    );
+    await expect(assertJiraProjectAccess('GAME', 'BROWSE')).resolves.toBeUndefined();
+
+    requestJiraAsUserMock.mockResolvedValueOnce(
+      makePermissionsResponse({ browse: true, edit: false, admin: false })
+    );
+    await expect(assertJiraProjectAccess('GAME', 'WRITE')).rejects.toThrow(JiraAuthorizationError);
+
+    // 2. Invisible/unauthorized project (HTTP 404 or browse=false): fails closed on BROWSE
+    requestJiraAsUserMock.mockResolvedValueOnce(makeJsonResponse({}, 404));
+    await expect(assertJiraProjectAccess('SECRET', 'BROWSE')).rejects.toThrow(
+      JiraAuthorizationError
+    );
   });
 
   it('marks syncMeta.truncated=true with warning when JQL pagination hits MAX_PAGES (200 issues)', async () => {

@@ -14,11 +14,12 @@ import {
   seedDemoProjectState,
   upsertTicketBudget
 } from '../storage/certStore';
-import { syncProjectStateWithJira } from '../jira/liveSync';
+import { assertJiraProjectAccess, syncProjectStateWithJira } from '../jira/liveSync';
 
 const resolver = new Resolver();
 
 async function buildDashboardPayload(projectKey: string) {
+  await assertJiraProjectAccess(projectKey, 'BROWSE');
   const kvsState = await getProjectState(projectKey);
   const { state, syncMeta } = await syncProjectStateWithJira({
     projectKey: kvsState.projectKey,
@@ -113,21 +114,24 @@ resolver.define('getProjectDashboard', async ({ payload, context }) => {
 
 resolver.define('seedPatch14Demo', async ({ payload, context }) => {
   const p = (payload ?? {}) as { projectKey?: string; confirmOverwrite?: boolean };
-  const ctx = context as Record<string, unknown>;
+  const ctx = (context ?? {}) as Record<string, unknown>;
   const projectKey = extractProjectKey(ctx, p.projectKey);
-  if (p.confirmOverwrite && !extractAuthenticatedAccountId(ctx)) {
+  if (!extractAuthenticatedAccountId(ctx)) {
     throw new Error(
-      'Authenticated Atlassian accountId in Forge invocation context is required to overwrite existing CertGate state.'
+      'Authenticated Atlassian accountId in Forge invocation context is required to seed CertGate demo state.'
     );
   }
+  await assertJiraProjectAccess(projectKey, 'WRITE');
   await seedDemoProjectState(projectKey, { confirmOverwrite: Boolean(p.confirmOverwrite) });
   return buildDashboardPayload(projectKey);
 });
 
 resolver.define('getIssueCertSummary', async ({ payload, context }) => {
   const p = (payload ?? {}) as { projectKey?: string; issueKey?: string };
-  const projectKey = extractProjectKey(context as Record<string, unknown>, p.projectKey);
-  const issueKey = extractIssueKey(context as Record<string, unknown>, p.issueKey);
+  const ctx = (context ?? {}) as Record<string, unknown>;
+  const projectKey = extractProjectKey(ctx, p.projectKey);
+  const issueKey = extractIssueKey(ctx, p.issueKey);
+  await assertJiraProjectAccess(projectKey, 'BROWSE');
   const kvsState = await getProjectState(projectKey);
   const existingKvsTicket = kvsState.tickets.find((t) => t.issueKey === issueKey);
   const targetFixVersion = existingKvsTicket?.fixVersion || kvsState.fixVersion;
@@ -190,7 +194,7 @@ resolver.define('getIssueCertSummary', async ({ payload, context }) => {
 });
 
 resolver.define('saveIssueBudget', async ({ payload, context }) => {
-  const ctx = context as Record<string, unknown>;
+  const ctx = (context ?? {}) as Record<string, unknown>;
   const accountId = extractAuthenticatedAccountId(ctx);
   if (!accountId) {
     throw new Error(
@@ -198,7 +202,7 @@ resolver.define('saveIssueBudget', async ({ payload, context }) => {
     );
   }
 
-  const p = payload as {
+  const p = (payload ?? {}) as {
     projectKey?: string;
     issueKey?: string;
     summary?: string;
@@ -210,6 +214,7 @@ resolver.define('saveIssueBudget', async ({ payload, context }) => {
   };
   const projectKey = extractProjectKey(ctx, p.projectKey);
   const issueKey = extractIssueKey(ctx, p.issueKey);
+  await assertJiraProjectAccess(projectKey, 'WRITE');
   const current = await getProjectState(projectKey);
   const existingTicket = current.tickets.find((t) => t.issueKey === issueKey);
 
@@ -260,13 +265,14 @@ resolver.define('logWaiverFromUi', async ({ payload, context }) => {
   }
 
   try {
+    await assertJiraProjectAccess(projectKey, 'WRITE');
     const { waiver } = await appendProjectWaiver({
       projectKey,
       fixVersion: p.fixVersion,
       ruleId: p.ruleId,
       approverAccountId: accountId,
       rationale: p.rationale,
-      expiresAt: p.expiresAt?.trim() || undefined
+      expiresAt: typeof p.expiresAt === 'string' ? p.expiresAt.trim() || undefined : undefined
     });
     const dashboard = await buildDashboardPayload(projectKey);
     return { status: 'WAIVER_RECORDED', waiver, dashboard };

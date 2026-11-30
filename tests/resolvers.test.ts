@@ -6,12 +6,13 @@ import {
   evaluatePlatformCertChecklist
 } from '../src/engine';
 
-const { memoryKvs, resolverHandlers } = vi.hoisted(() => ({
+const { memoryKvs, resolverHandlers, mockPerms } = vi.hoisted(() => ({
   memoryKvs: new Map<string, unknown>(),
   resolverHandlers: new Map<
     string,
     (req: { payload?: unknown; context: unknown }) => Promise<unknown>
-  >()
+  >(),
+  mockPerms: { browse: true, edit: true, admin: true }
 }));
 
 vi.mock('@forge/resolver', () => ({
@@ -26,16 +27,35 @@ vi.mock('@forge/resolver', () => ({
 }));
 
 vi.mock('@forge/api', () => {
-  const emptyJira = vi.fn(async () => ({
-    ok: true,
-    status: 200,
-    json: async () => ({ issues: [], isLast: true }),
-    text: async () => ''
-  }));
+  const mockJira = vi.fn(
+    async (
+      url: string
+    ): Promise<{ ok: boolean; status: number; json: () => Promise<unknown>; text: () => Promise<string> }> => {
+    if (url.startsWith('/rest/api/3/mypermissions')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          permissions: {
+            BROWSE_PROJECTS: { havePermission: mockPerms.browse },
+            EDIT_ISSUES: { havePermission: mockPerms.edit },
+            ADMINISTER_PROJECTS: { havePermission: mockPerms.admin }
+          }
+        }),
+        text: async () => ''
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ issues: [], isLast: true }),
+      text: async () => ''
+    };
+  });
   return {
     default: {
-      asUser: () => ({ requestJira: emptyJira }),
-      asApp: () => ({ requestJira: emptyJira })
+      asUser: () => ({ requestJira: mockJira }),
+      asApp: () => ({ requestJira: mockJira })
     },
     route: (strings: TemplateStringsArray, ...values: unknown[]) =>
       strings.reduce((acc, s, i) => acc + s + (values[i] ?? ''), '')
@@ -56,6 +76,9 @@ import '../src/resolvers';
 describe('5-platform summary matrix cards & logWaiverFromUi resolver', () => {
   beforeEach(() => {
     memoryKvs.clear();
+    mockPerms.browse = true;
+    mockPerms.edit = true;
+    mockPerms.admin = true;
   });
 
   it('builds 5-platform summary cards combining budget and cert verdicts accurately', () => {
@@ -221,5 +244,34 @@ describe('5-platform summary matrix cards & logWaiverFromUi resolver', () => {
     await expect(
       seedFn({ payload: { confirmOverwrite: true }, context: authedCtx })
     ).resolves.toBeDefined();
+
+    // Cross-project authorization check: read-only user cannot mutate budgets or sign waivers;
+    // user without BROWSE_PROJECTS cannot read dashboard KVS state
+    mockPerms.edit = false;
+    mockPerms.admin = false;
+    const deniedWaiver = (await waiverFn({
+      payload: {
+        projectKey: 'GAME',
+        fixVersion: 'Patch 1.4.0',
+        ruleId: 'SDV-001',
+        rationale: 'Read-only user attempting to sign waiver via UI resolver.'
+      },
+      context: authedCtx
+    })) as { status: string; error?: string };
+    expect(deniedWaiver.status).toBe('ERROR');
+    expect(deniedWaiver.error).toContain('EDIT_ISSUES');
+
+    await expect(
+      saveBudgetFn({
+        payload: { vramDeltaMb: 10, ramDeltaMb: 0, packageSizeDeltaMb: 0, shaderVariantDelta: 0 },
+        context: authedCtx
+      })
+    ).rejects.toThrow(/EDIT_ISSUES/);
+
+    const dashFn = resolverHandlers.get('getProjectDashboard')!;
+    mockPerms.browse = false;
+    await expect(dashFn({ payload: { projectKey: 'SECRET' }, context: authedCtx })).rejects.toThrow(
+      /BROWSE_PROJECTS/
+    );
   });
 });

@@ -2,17 +2,42 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const memoryKvs = new Map<string, unknown>();
 
-const mockEmptyJira = vi.fn(async () => ({
-  ok: true,
-  status: 200,
-  json: async () => ({ issues: [], isLast: true }),
-  text: async () => ''
-}));
+const mockPermissions = {
+  browse: true,
+  edit: true,
+  admin: true
+};
+
+const mockJira = vi.fn(
+  async (
+    url: string
+  ): Promise<{ ok: boolean; status: number; json: () => Promise<unknown>; text: () => Promise<string> }> => {
+  if (url.startsWith('/rest/api/3/mypermissions')) {
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        permissions: {
+          BROWSE_PROJECTS: { havePermission: mockPermissions.browse },
+          EDIT_ISSUES: { havePermission: mockPermissions.edit },
+          ADMINISTER_PROJECTS: { havePermission: mockPermissions.admin }
+        }
+      }),
+      text: async () => ''
+    };
+  }
+  return {
+    ok: true,
+    status: 200,
+    json: async () => ({ issues: [], isLast: true }),
+    text: async () => ''
+  };
+});
 
 vi.mock('@forge/api', () => ({
   default: {
-    asUser: () => ({ requestJira: mockEmptyJira }),
-    asApp: () => ({ requestJira: mockEmptyJira })
+    asUser: () => ({ requestJira: mockJira }),
+    asApp: () => ({ requestJira: mockJira })
   },
   route: (strings: TemplateStringsArray, ...values: unknown[]) =>
     strings.reduce((acc, s, i) => acc + s + (values[i] ?? ''), '')
@@ -38,10 +63,16 @@ import {
 describe('Forge Rovo/MCP action handlers (with mocked Forge KVS)', () => {
   beforeEach(() => {
     memoryKvs.clear();
+    mockPermissions.browse = true;
+    mockPermissions.edit = true;
+    mockPermissions.admin = true;
   });
 
   it('seeds demo milestone, audits budgets/checklist/locale, and appends a verified waiver chain', async () => {
-    const seeded = await seedDemoMilestoneAction({ projectKey: 'GAME' });
+    const seeded = await seedDemoMilestoneAction(
+      { projectKey: 'GAME' },
+      { accountId: 'acc-seed-01' }
+    );
     expect(seeded.status).toBe('DEMO_SEEDED');
     expect(seeded.budgetVerdict).toBe('CERT_REJECT_RISK');
     expect(seeded.certVerdict).toBe('CERT_REJECT_RISK');
@@ -97,7 +128,7 @@ describe('Forge Rovo/MCP action handlers (with mocked Forge KVS)', () => {
   });
 
   it('supports Rovo payload.context.principal.accountId, protects signed waivers from accidental demo seed wipe, validates malformed JSON, and isolates cross-milestone baselines', async () => {
-    await seedDemoMilestoneAction({ projectKey: 'GAME' });
+    await seedDemoMilestoneAction({ projectKey: 'GAME' }, { accountId: 'acc-seed-01' });
 
     // Rovo runtime can inject caller context under payload.context
     const rovoWaiver = await logCertWaiverAction({
@@ -110,13 +141,16 @@ describe('Forge Rovo/MCP action handlers (with mocked Forge KVS)', () => {
     expect(rovoWaiver.waiver.approverAccountId).toBe('acc-rovo-42');
 
     // Re-seeding over signed waivers fails closed unless confirmOverwrite=true
-    await expect(seedDemoMilestoneAction({ projectKey: 'GAME' })).rejects.toThrow(
-      /Refusing to overwrite existing CertGate state/
+    await expect(
+      seedDemoMilestoneAction({ projectKey: 'GAME' }, { accountId: 'acc-seed-01' })
+    ).rejects.toThrow(/Refusing to overwrite existing CertGate state/);
+    const resetRes = await seedDemoMilestoneAction(
+      {
+        projectKey: 'GAME',
+        confirmOverwrite: true
+      },
+      { accountId: 'acc-seed-01' }
     );
-    const resetRes = await seedDemoMilestoneAction({
-      projectKey: 'GAME',
-      confirmOverwrite: true
-    });
     expect(resetRes.status).toBe('DEMO_SEEDED');
 
     // Cross-milestone budget audit must NOT inherit Patch 1.4.0 demo baseline (1700/1200 MB)
@@ -139,5 +173,54 @@ describe('Forge Rovo/MCP action handlers (with mocked Forge KVS)', () => {
         localeEntriesJson: '[{"key":"only_key_no_translations"}]'
       })
     ).rejects.toThrow(/translations must be a key-value object/);
+  });
+
+  it('enforces cross-project Jira permissions on KVS reads/writes and guards non-string/undefined payloads', async () => {
+    await seedDemoMilestoneAction({ projectKey: 'SECRET' }, { accountId: 'acc-admin' });
+
+    // Unauthorized caller cannot read KVS localization samples or audit SECRET project
+    mockPermissions.browse = false;
+    mockPermissions.edit = false;
+    mockPermissions.admin = false;
+    await expect(
+      validateLocalizationSafetyAction({ issueKey: 'SECRET-104', projectKey: 'SECRET' })
+    ).rejects.toThrow(/Access denied.*BROWSE_PROJECTS/);
+    await expect(auditMilestoneBudgetsAction({ projectKey: 'SECRET' })).rejects.toThrow(
+      /Access denied.*BROWSE_PROJECTS/
+    );
+
+    // Read-only viewer cannot seed demo data or sign waivers
+    mockPermissions.browse = true;
+    await expect(
+      seedDemoMilestoneAction({ projectKey: 'SECRET' }, { accountId: 'acc-viewer' })
+    ).rejects.toThrow(/Access denied.*EDIT_ISSUES/);
+    await expect(
+      logCertWaiverAction(
+        {
+          projectKey: 'SECRET',
+          fixVersion: 'Patch 1.4.0',
+          ruleId: 'SDV-001',
+          rationale: 'Read-only viewer attempting unauthorized waiver sign-off.'
+        },
+        { accountId: 'acc-viewer' }
+      )
+    ).rejects.toThrow(/Access denied.*EDIT_ISSUES/);
+
+    // Missing accountId on seedDemoMilestoneAction fails closed
+    mockPermissions.edit = true;
+    await expect(seedDemoMilestoneAction({ projectKey: 'SECRET' })).rejects.toThrow(
+      /Authenticated Atlassian accountId/
+    );
+
+    // Non-string/missing fields return clean validation errors instead of raw TypeError
+    await expect(
+      logCertWaiverAction(
+        { projectKey: 'SECRET' } as unknown as Parameters<typeof logCertWaiverAction>[0],
+        { accountId: 'acc-admin' }
+      )
+    ).rejects.toThrow(/fixVersion is required/);
+    await expect(validateLocalizationSafetyAction(undefined)).rejects.toThrow(
+      /issueKey is required/
+    );
   });
 });
