@@ -18,26 +18,51 @@ import { assertJiraProjectAccess, syncProjectStateWithJira } from '../jira/liveS
 
 const resolver = new Resolver();
 
-async function buildDashboardPayload(projectKey: string) {
+function parseBooleanFlag(raw: unknown): boolean {
+  if (typeof raw === 'boolean') return raw;
+  if (typeof raw === 'string') {
+    return raw.trim().toLowerCase() === 'true';
+  }
+  return false;
+}
+
+async function buildDashboardPayload(projectKey: string, requestedFixVersion?: string) {
   await assertJiraProjectAccess(projectKey, 'BROWSE');
   const kvsState = await getProjectState(projectKey);
+  const activeFixVersion =
+    typeof requestedFixVersion === 'string' && requestedFixVersion.trim().length > 0
+      ? requestedFixVersion.trim()
+      : kvsState.fixVersion;
+
   const { state, syncMeta } = await syncProjectStateWithJira({
     projectKey: kvsState.projectKey,
-    fixVersion: kvsState.fixVersion,
+    fixVersion: activeFixVersion,
     kvsState
   });
 
+  const scopedBaseline =
+    state.baseline.fixVersion === activeFixVersion
+      ? state.baseline
+      : {
+          projectKey: state.projectKey,
+          fixVersion: activeFixVersion,
+          baseVramMb: 0,
+          baseRamMb: 0,
+          basePackageSizeMb: 0,
+          baseShaderVariants: 0
+        };
+
   const budgetAudit = auditMilestoneBudgets({
     projectKey: state.projectKey,
-    fixVersion: state.fixVersion,
+    fixVersion: activeFixVersion,
     targetPlatforms: state.targetPlatforms,
-    baseline: state.baseline,
+    baseline: scopedBaseline,
     tickets: state.tickets
   });
 
   const certAudit = evaluatePlatformCertChecklist({
     projectKey: state.projectKey,
-    fixVersion: state.fixVersion,
+    fixVersion: activeFixVersion,
     platforms: state.targetPlatforms,
     evidence: state.evidence,
     waivers: state.waivers
@@ -105,15 +130,13 @@ function extractAuthenticatedAccountId(context: Record<string, unknown>): string
 }
 
 resolver.define('getProjectDashboard', async ({ payload, context }) => {
-  const projectKey = extractProjectKey(
-    context as Record<string, unknown>,
-    (payload as { projectKey?: string } | undefined)?.projectKey
-  );
-  return buildDashboardPayload(projectKey);
+  const p = (payload ?? {}) as { projectKey?: string; fixVersion?: string };
+  const projectKey = extractProjectKey(context as Record<string, unknown>, p.projectKey);
+  return buildDashboardPayload(projectKey, p.fixVersion);
 });
 
 resolver.define('seedPatch14Demo', async ({ payload, context }) => {
-  const p = (payload ?? {}) as { projectKey?: string; confirmOverwrite?: boolean };
+  const p = (payload ?? {}) as { projectKey?: string; confirmOverwrite?: boolean | string };
   const ctx = (context ?? {}) as Record<string, unknown>;
   const projectKey = extractProjectKey(ctx, p.projectKey);
   if (!extractAuthenticatedAccountId(ctx)) {
@@ -122,7 +145,7 @@ resolver.define('seedPatch14Demo', async ({ payload, context }) => {
     );
   }
   await assertJiraProjectAccess(projectKey, 'WRITE');
-  await seedDemoProjectState(projectKey, { confirmOverwrite: Boolean(p.confirmOverwrite) });
+  await seedDemoProjectState(projectKey, { confirmOverwrite: parseBooleanFlag(p.confirmOverwrite) });
   return buildDashboardPayload(projectKey);
 });
 
@@ -274,7 +297,7 @@ resolver.define('logWaiverFromUi', async ({ payload, context }) => {
       rationale: p.rationale,
       expiresAt: typeof p.expiresAt === 'string' ? p.expiresAt.trim() || undefined : undefined
     });
-    const dashboard = await buildDashboardPayload(projectKey);
+    const dashboard = await buildDashboardPayload(projectKey, p.fixVersion);
     return { status: 'WAIVER_RECORDED', waiver, dashboard };
   } catch (err) {
     return {

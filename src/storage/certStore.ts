@@ -7,7 +7,6 @@ import {
   createCertWaiverRecord,
   type CertGateProjectState,
   type CertWaiverRecord,
-  type LocaleEntryInput,
   type TicketBudgetEntry
 } from '../engine';
 
@@ -22,6 +21,7 @@ export function createEmptyProjectState(
   fixVersion: string = DEMO_FIX_VERSION
 ): CertGateProjectState {
   const key = projectKey.trim().toUpperCase() || 'GAME';
+  // Clean zero baseline for non-demo projects (avoid phantom memory/OTA usage on empty projects).
   return {
     projectKey: key,
     fixVersion,
@@ -29,10 +29,10 @@ export function createEmptyProjectState(
     baseline: {
       projectKey: key,
       fixVersion,
-      baseVramMb: 1200,
-      baseRamMb: 1000,
-      basePackageSizeMb: 120,
-      baseShaderVariants: 7500
+      baseVramMb: 0,
+      baseRamMb: 0,
+      basePackageSizeMb: 0,
+      baseShaderVariants: 0
     },
     tickets: [],
     evidence: [],
@@ -112,21 +112,6 @@ export async function upsertTicketBudget(
   return saveProjectState({
     ...state,
     tickets: nextTickets
-  });
-}
-
-export async function upsertIssueLocaleEntries(
-  projectKey: string,
-  issueKey: string,
-  entries: LocaleEntryInput[]
-): Promise<CertGateProjectState> {
-  const state = await getProjectState(projectKey);
-  return saveProjectState({
-    ...state,
-    localeSamplesByIssue: {
-      ...state.localeSamplesByIssue,
-      [issueKey]: entries
-    }
   });
 }
 

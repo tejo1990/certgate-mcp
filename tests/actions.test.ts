@@ -140,9 +140,15 @@ describe('Forge Rovo/MCP action handlers (with mocked Forge KVS)', () => {
     });
     expect(rovoWaiver.waiver.approverAccountId).toBe('acc-rovo-42');
 
-    // Re-seeding over signed waivers fails closed unless confirmOverwrite=true
+    // Re-seeding over signed waivers fails closed unless confirmOverwrite is strictly true (string "false" must NOT overwrite)
     await expect(
       seedDemoMilestoneAction({ projectKey: 'GAME' }, { accountId: 'acc-seed-01' })
+    ).rejects.toThrow(/Refusing to overwrite existing CertGate state/);
+    await expect(
+      seedDemoMilestoneAction(
+        { projectKey: 'GAME', confirmOverwrite: 'false' as unknown as boolean },
+        { accountId: 'acc-seed-01' }
+      )
     ).rejects.toThrow(/Refusing to overwrite existing CertGate state/);
     const resetRes = await seedDemoMilestoneAction(
       {
@@ -152,6 +158,14 @@ describe('Forge Rovo/MCP action handlers (with mocked Forge KVS)', () => {
       { accountId: 'acc-seed-01' }
     );
     expect(resetRes.status).toBe('DEMO_SEEDED');
+
+    // Empty localeEntriesJson ("[]") must fail validation instead of returning hollow CERT_PASS
+    await expect(
+      validateLocalizationSafetyAction({
+        issueKey: 'GAME-104',
+        localeEntriesJson: '[]'
+      })
+    ).rejects.toThrow(/at least one localization entry/);
 
     // Cross-milestone budget audit must NOT inherit Patch 1.4.0 demo baseline (1700/1200 MB)
     const nextPatchBudget = await auditMilestoneBudgetsAction({

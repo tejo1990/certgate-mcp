@@ -72,10 +72,23 @@ function parsePlatformsParam(raw: unknown): PlatformId[] {
   return [...ALL_PLATFORMS];
 }
 
+function parseBooleanFlag(raw: unknown): boolean {
+  if (typeof raw === 'boolean') return raw;
+  if (typeof raw === 'string') {
+    return raw.trim().toLowerCase() === 'true';
+  }
+  return false;
+}
+
 function validateLocaleEntryArray(parsed: unknown): LocaleEntryInput[] {
   if (!Array.isArray(parsed)) {
     throw new Error(
       'localeEntriesJson must be a JSON array of { key, maxChars?, translations: { en, ko, ja, de } } objects.'
+    );
+  }
+  if (parsed.length === 0) {
+    throw new Error(
+      'localeEntriesJson must contain at least one localization entry object (empty array is not allowed).'
     );
   }
   return parsed.map((item, idx) => {
@@ -366,7 +379,7 @@ export async function seedDemoMilestoneAction(
   await assertJiraProjectAccess(projectKey, 'WRITE');
 
   const state = await seedDemoProjectState(projectKey, {
-    confirmOverwrite: Boolean(p.confirmOverwrite)
+    confirmOverwrite: parseBooleanFlag(p.confirmOverwrite)
   });
   const budgets = auditMilestoneBudgets({
     projectKey: state.projectKey,

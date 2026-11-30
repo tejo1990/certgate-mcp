@@ -45,30 +45,17 @@ function isAuthOrConsentError(err: unknown): boolean {
   return /NEEDS_AUTHENTICATION|consent|unauthorized|forbidden|\b401\b|\b403\b/i.test(msg);
 }
 
-function isMissingUserContextError(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err);
-  // Security invariant: NEVER treat NEEDS_AUTHENTICATION / OAuth consent denials as missing user context.
-  // Escalating an unconsented or unauthorized caller to api.asApp() would bypass Jira browse permissions.
-  if (isAuthOrConsentError(err)) {
-    return false;
-  }
-  return /user\s+context|offline\s+user|no\s+user\s+context|not\s+available\s+in\s+this\s+context|asUser\(\)\s+cannot\s+be\s+used/i.test(
-    msg
-  );
-}
-
 interface MyPermissionsResponse {
   permissions?: Record<string, { havePermission?: boolean }>;
 }
 
 /**
  * Verifies the calling Atlassian user's real Jira project permissions via
- * `GET /rest/api/3/mypermissions` (`api.asUser()`, `read:jira-work` scope).
- * - Always fails closed (throws `JiraAuthorizationError`) on HTTP 401/403/404,
- *   `NEEDS_AUTHENTICATION`, or `havePermission !== true`.
- * - For `WRITE` mutations, also fails closed if no user context exists or permission verification fails.
- * - For `BROWSE` reads, permits graceful KVS fallback ONLY on non-auth transient network/5xx errors
- *   or legitimate non-user background contexts.
+ * `GET /rest/api/3/mypermissions` (`api.asUser()` ONLY, `read:jira-work` scope).
+ * - Strictly 100% fail-closed for BOTH `BROWSE` and `WRITE`: any missing user session,
+ *   network/API error, non-2xx HTTP status (`400`/`401`/`403`/`404`/`429`/`5xx`),
+ *   `NEEDS_AUTHENTICATION`, or `havePermission !== true` throws `JiraAuthorizationError`
+ *   before Forge KVS is ever accessed.
  */
 export async function assertJiraProjectAccess(
   projectKey: string,
@@ -80,14 +67,11 @@ export async function assertJiraProjectAccess(
   }
 
   if (typeof api.asUser !== 'function') {
-    if (level === 'WRITE') {
-      throw new JiraAuthorizationError(
-        `Authenticated user context is required to modify CertGate state for project ${normalizedKey}.`,
-        normalizedKey,
-        401
-      );
-    }
-    return;
+    throw new JiraAuthorizationError(
+      `Authenticated user context is required to verify Jira ${level.toLowerCase()} permission for project ${normalizedKey}.`,
+      normalizedKey,
+      401
+    );
   }
 
   let response: Awaited<ReturnType<ReturnType<typeof api.asUser>['requestJira']>>;
@@ -102,46 +86,21 @@ export async function assertJiraProjectAccess(
         }
       );
   } catch (err) {
-    if (isAuthOrConsentError(err)) {
-      const msg = err instanceof Error ? err.message : String(err);
-      throw new JiraAuthorizationError(
-        `Authentication or OAuth consent required to access Jira project ${normalizedKey} (${msg}).`,
-        normalizedKey,
-        401
-      );
-    }
-    if (level === 'BROWSE' && isMissingUserContextError(err)) {
-      return;
-    }
-    if (level === 'WRITE') {
-      const msg = err instanceof Error ? err.message : String(err);
-      throw new JiraAuthorizationError(
-        `Unable to verify Jira write permission for project ${normalizedKey} (${msg}).`,
-        normalizedKey,
-        403
-      );
-    }
-    // Transient non-auth outage on read path -> allow caller to degrade gracefully to KVS
-    return;
-  }
-
-  if (response.status === 401 || response.status === 403 || response.status === 404) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const statusCode = isAuthOrConsentError(err) ? 401 : 403;
     throw new JiraAuthorizationError(
-      `Access denied: authenticated user lacks Jira ${level.toLowerCase()} permission for project ${normalizedKey} (HTTP ${response.status}).`,
+      `Unable to verify Jira ${level.toLowerCase()} permission for project ${normalizedKey} (${msg}).`,
       normalizedKey,
-      response.status
+      statusCode
     );
   }
 
   if (!response.ok) {
-    if (level === 'WRITE') {
-      throw new JiraAuthorizationError(
-        `Unable to verify Jira write permissions for project ${normalizedKey} (HTTP ${response.status}).`,
-        normalizedKey,
-        response.status
-      );
-    }
-    return;
+    throw new JiraAuthorizationError(
+      `Access denied: unable to verify Jira ${level.toLowerCase()} permission for project ${normalizedKey} (HTTP ${response.status}).`,
+      normalizedKey,
+      response.status
+    );
   }
 
   const data = (await response.json()) as MyPermissionsResponse;
@@ -169,10 +128,21 @@ export async function assertJiraProjectAccess(
   }
 }
 
-async function executeSearchRequest(body: Record<string, unknown>): Promise<{
-  response: Awaited<ReturnType<ReturnType<typeof api.asApp>['requestJira']>>;
-  authContext: 'asUser' | 'asApp_fallback';
+async function executeSearchRequest(
+  body: Record<string, unknown>,
+  projectKey: string
+): Promise<{
+  response: Awaited<ReturnType<ReturnType<typeof api.asUser>['requestJira']>>;
+  authContext: 'asUser';
 }> {
+  if (typeof api.asUser !== 'function') {
+    throw new JiraAuthorizationError(
+      `Authenticated user context is required to query Jira project ${projectKey}.`,
+      projectKey,
+      401
+    );
+  }
+
   const init = {
     method: 'POST',
     headers: {
@@ -182,34 +152,25 @@ async function executeSearchRequest(body: Record<string, unknown>): Promise<{
     body: JSON.stringify(body)
   };
 
-  // Prefer api.asUser() so Jira Cloud enforces the calling user's real browse permissions.
-  // Only fall back to api.asApp() when invoked outside a user-session context (NEVER on HTTP 401/403).
-  if (typeof api.asUser === 'function') {
-    try {
-      const response = await api.asUser().requestJira(route`/rest/api/3/search/jql`, init);
-      return { response, authContext: 'asUser' };
-    } catch (err) {
-      if (!isMissingUserContextError(err)) {
-        throw err;
-      }
-    }
-  }
-
-  const response = await api.asApp().requestJira(route`/rest/api/3/search/jql`, init);
-  return { response, authContext: 'asApp_fallback' };
+  // Security invariant: ALWAYS invoke Jira Cloud strictly via api.asUser().requestJira
+  // (zero api.asApp() fallback anywhere in the codebase).
+  const response = await api.asUser().requestJira(route`/rest/api/3/search/jql`, init);
+  return { response, authContext: 'asUser' };
 }
 
-async function queryJiraByJql(jql: string): Promise<{
+async function queryJiraByJql(
+  jql: string,
+  projectKey: string
+): Promise<{
   ok: boolean;
   status: number;
-  authContext: 'asUser' | 'asApp_fallback';
+  authContext: 'asUser';
   issues: JiraRawIssue[];
   truncated: boolean;
   errorText?: string;
 }> {
   const issues: JiraRawIssue[] = [];
   let nextPageToken: string | undefined;
-  let lastAuthContext: 'asUser' | 'asApp_fallback' = 'asUser';
   let truncated = false;
 
   for (let page = 0; page < MAX_PAGES; page += 1) {
@@ -222,8 +183,7 @@ async function queryJiraByJql(jql: string): Promise<{
       body.nextPageToken = nextPageToken;
     }
 
-    const { response, authContext } = await executeSearchRequest(body);
-    lastAuthContext = authContext;
+    const { response, authContext } = await executeSearchRequest(body, projectKey);
 
     if (!response.ok) {
       const errorText = await response.text().catch(() => '');
@@ -255,7 +215,7 @@ async function queryJiraByJql(jql: string): Promise<{
   return {
     ok: true,
     status: 200,
-    authContext: lastAuthContext,
+    authContext: 'asUser',
     issues,
     truncated
   };
@@ -269,9 +229,9 @@ function buildTruncationWarning(baseWarning: string | undefined, truncated: bool
 
 /**
  * Fetches live Jira Cloud issues for a project/Fix Version via `POST /rest/api/3/search/jql`
- * (using `api.asUser().requestJira` first to enforce caller permissions, falling back to
- * `api.asApp()` strictly when invoked outside a user context) and deterministically merges
- * them with Forge KVS state.
+ * strictly using `api.asUser().requestJira` (never `api.asApp()`) and deterministically merges
+ * them with Forge KVS state. Callers MUST verify `assertJiraProjectAccess(projectKey, 'BROWSE')`
+ * prior to invoking this function so KVS state is only ever returned to authorized users.
  */
 export async function syncProjectStateWithJira(params: {
   projectKey: string;
@@ -283,7 +243,7 @@ export async function syncProjectStateWithJira(params: {
 
   try {
     const exactJql = `project = "${escapeJqlString(projectKey)}" AND fixVersion = "${escapeJqlString(fixVersion)}" ORDER BY key ASC`;
-    const exactResult = await queryJiraByJql(exactJql);
+    const exactResult = await queryJiraByJql(exactJql, projectKey);
 
     if (exactResult.ok && exactResult.issues.length > 0) {
       return mergeJiraIssuesIntoState({
@@ -310,7 +270,7 @@ export async function syncProjectStateWithJira(params: {
     // project issues (excluding issues explicitly assigned to a different Fix Version).
     if (exactResult.ok || exactResult.status === 400) {
       const projectJql = `project = "${escapeJqlString(projectKey)}" ORDER BY key ASC`;
-      const projectResult = await queryJiraByJql(projectJql);
+      const projectResult = await queryJiraByJql(projectJql, projectKey);
       if (projectResult.status === 401 || projectResult.status === 403) {
         throw new JiraAuthorizationError(
           `Access denied: authenticated user lacks Jira browse permission for project ${projectKey} (HTTP ${projectResult.status}).`,

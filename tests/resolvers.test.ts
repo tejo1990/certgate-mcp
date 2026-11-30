@@ -269,6 +269,43 @@ describe('5-platform summary matrix cards & logWaiverFromUi resolver', () => {
     ).rejects.toThrow(/EDIT_ISSUES/);
 
     const dashFn = resolverHandlers.get('getProjectDashboard')!;
+    // Empty brand-new project starts at clean 0/0/0/0 baseline (no phantom memory/OTA usage)
+    mockPerms.browse = true;
+    const freshDash = (await dashFn({
+      payload: { projectKey: 'NEWGAME', fixVersion: 'Release 1.0' },
+      context: authedCtx
+    })) as {
+      state: { fixVersion: string };
+      budgetAudit: {
+        fixVersion: string;
+        platforms: Array<{ platform: string; metrics: Array<{ metric: string; projectedTotal: number }> }>;
+      };
+    };
+    expect(freshDash.state.fixVersion).toBe('Release 1.0');
+    expect(freshDash.budgetAudit.fixVersion).toBe('Release 1.0');
+    const freshIosOta = freshDash.budgetAudit.platforms
+      .find((p) => p.platform === 'IOS')!
+      .metrics.find((m) => m.metric === 'packageSizeMb')!;
+    expect(freshIosOta.projectedTotal).toBe(0);
+
+    // Switching Fix Version on a demo-seeded project isolates baseline to 0 (no Patch 1.4.0 leakage)
+    const switchedDash = (await dashFn({
+      payload: { projectKey: 'GAME', fixVersion: 'Release 2.0' },
+      context: authedCtx
+    })) as {
+      budgetAudit: {
+        fixVersion: string;
+        evaluatedTicketCount: number;
+        platforms: Array<{ platform: string; metrics: Array<{ metric: string; projectedTotal: number }> }>;
+      };
+    };
+    expect(switchedDash.budgetAudit.fixVersion).toBe('Release 2.0');
+    expect(switchedDash.budgetAudit.evaluatedTicketCount).toBe(0);
+    const switchedSwitchUnified = switchedDash.budgetAudit.platforms
+      .find((p) => p.platform === 'SWITCH')!
+      .metrics.find((m) => m.metric === 'unifiedMemoryMb')!;
+    expect(switchedSwitchUnified.projectedTotal).toBe(0);
+
     mockPerms.browse = false;
     await expect(dashFn({ payload: { projectKey: 'SECRET' }, context: authedCtx })).rejects.toThrow(
       /BROWSE_PROJECTS/
