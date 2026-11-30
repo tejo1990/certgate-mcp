@@ -9,7 +9,7 @@
 - **Judging Rubric Coverage (5 × 20%):**
   1. *Potential Impact (20%)* → Opening 30s console cert queue-reset crunch (2–4 week launch slip, tens of thousands of dollars in QA/dev burn) + iOS 200 MB cellular UA wall hook
   2. *Design (20%)* → 5-Platform Executive Readiness Matrix cards + inline 1-Click SHA-256 Waiver signing + Issue Panel
-  3. *Technological Implementation (20%)* → `Runs on Atlassian` zero egress, `api.asUser()`-only Jira Cloud `/rest/api/3/mypermissions` + `/rest/api/3/search/jql` sync (100% fail-closed before KVS access, zero `api.asApp()` escalation), Unified Memory (`VRAM + RAM`) physics modeling, non-spoofable fail-closed SHA-256 waiver chain, 44 passing tests
+  3. *Technological Implementation (20%)* → `Runs on Atlassian` zero egress, `api.asUser()`-only Jira Cloud `/rest/api/3/mypermissions` + `/rest/api/3/search/jql` sync (100% fail-closed before KVS access, zero `api.asApp()` escalation), Unified Memory (`VRAM + RAM`) physics modeling, non-spoofable fail-closed SHA-256 waiver chain, 45 passing tests
   4. *Innovation (20%)* → Bridging Jira + Rovo Agent + IDE coding agents (`rovo:mcp` + `SKILL.md`) over one deterministic certification engine with NDA-safe studio templates
   5. *Presentation (20%)* → Crisp English narration, zero fluff, live browser + IDE evidence
 
@@ -104,10 +104,10 @@
 ### [4:00 – 4:30] Architecture Proof & Closing *(Tech Quality + Presentation)*
 - **Visual:** Quick glance at terminal / slide showing:
   - `manifest.yml` (`rovo:mcp`, `rovo:agent`, `rovo:skill`, `action`, `jira:issuePanel`, `jira:projectPage`)
-  - `vitest run` (`44/44 passed`, including official `@forge/manifest` validation)
+  - `vitest run` (`45/45 passed`, including official `@forge/manifest` validation)
   - `forge deploy -e production` output line: **`eligible for the Runs on Atlassian program`**
 - **Narration (~75 words):**
-  > "Under the hood, CertGate MCP is 100% **`Runs on Atlassian`** eligible: zero external network egress, zero `@forge/llm` token billing, pure deterministic TypeScript with real Unified Memory ceilings, fail-closed Jira Cloud permission checks & JQL sync, SHA-256 waiver chains, and 44 automated unit and manifest-schema tests.
+  > "Under the hood, CertGate MCP is 100% **`Runs on Atlassian`** eligible: zero external network egress, zero `@forge/llm` token billing, pure deterministic TypeScript with real Unified Memory ceilings, fail-closed Jira Cloud permission checks & JQL sync, SHA-256 waiver chains, and 45 automated unit and manifest-schema tests.
   >
   > One deterministic certification source of truth—shared simultaneously across Jira UI, Rovo Agents, and your IDE coding agents via Atlassian MCP. Build with context. Ship every platform with confidence. Thanks for watching!"
 

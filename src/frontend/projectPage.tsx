@@ -63,6 +63,7 @@ interface DashboardPayload {
     seededDemo: boolean;
     waivers: WaiverItem[];
   };
+  hasProtectedKvsData?: boolean;
   platformSummaryCards: PlatformSummaryCard[];
   budgetAudit: {
     overallVerdict: 'CERT_PASS' | 'CERT_WARN' | 'CERT_REJECT_RISK';
@@ -237,9 +238,8 @@ const ProjectPageApp = () => {
 
   const handleSeedDemo = async () => {
     const hasProtected =
-      Boolean(dashboard) &&
-      (dashboard!.state.waivers.length > 0 ||
-        (!dashboard!.state.seededDemo && dashboard!.budgetAudit.evaluatedTicketCount > 0));
+      dashboard?.hasProtectedKvsData ??
+      (Boolean(dashboard) && dashboard!.state.waivers.length > 0);
     if (hasProtected) {
       setConfirmingSeedReset(true);
       return;

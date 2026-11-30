@@ -258,7 +258,7 @@ const IssuePanelApp = () => {
               <Lozenge
                 key={rule.ruleId}
                 appearance={
-                  rule.status === 'VERIFIED'
+                  rule.status === 'VERIFIED' || rule.status === 'WAIVED'
                     ? 'success'
                     : rule.status === 'FAILED'
                       ? 'danger'
