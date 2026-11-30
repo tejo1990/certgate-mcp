@@ -23,23 +23,25 @@ interface ForgeActionContext {
   };
 }
 
-function extractCallerAccountId(
-  payload: Record<string, unknown> | undefined,
-  context: ForgeActionContext | undefined
-): string {
-  const payloadCtx = (payload?.context ?? undefined) as ForgeActionContext | undefined;
-  const candidates = [
-    context?.accountId,
-    context?.principal?.accountId,
-    payloadCtx?.accountId,
-    payloadCtx?.principal?.accountId
-  ];
+function extractCallerAccountId(context: ForgeActionContext | undefined): string {
+  // Security invariant (Atlassian Forge Rovo security guideline):
+  // Trust ONLY the platform-signed 2nd handler parameter (`context.accountId` or
+  // `context.principal.accountId`). NEVER read caller identity from untrusted `payload` /
+  // `payload.context`, which can be influenced by LLM tool inputs or prompt injection.
+  const candidates = [context?.accountId, context?.principal?.accountId];
   for (const candidate of candidates) {
     if (typeof candidate === 'string' && candidate.trim().length > 0) {
       return candidate.trim();
     }
   }
   return '';
+}
+
+function hasExplicitPlatformSelection(raw: unknown): boolean {
+  if (Array.isArray(raw)) {
+    return raw.length > 0;
+  }
+  return typeof raw === 'string' && raw.trim().length > 0;
 }
 
 function parsePlatformsParam(raw: unknown): PlatformId[] {
@@ -154,10 +156,27 @@ function parseLocaleEntriesParam(raw: unknown): LocaleEntryInput[] {
 
 function parseLocalesList(raw: unknown): string[] | undefined {
   if (Array.isArray(raw)) {
-    return raw.map(String).filter(Boolean);
+    const cleaned = raw.map((item) => String(item).trim()).filter(Boolean);
+    return cleaned.length > 0 ? cleaned : undefined;
   }
   if (typeof raw === 'string' && raw.trim().length > 0) {
-    return raw
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('[')) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(trimmed);
+      } catch {
+        throw new Error(
+          `Invalid JSON array for requiredLocales: "${trimmed}". Provide comma-separated codes (e.g. en,ko,ja,de) or a valid JSON string array.`
+        );
+      }
+      if (!Array.isArray(parsed)) {
+        throw new Error('requiredLocales JSON value must be an array of locale codes.');
+      }
+      const cleaned = parsed.map((item) => String(item).trim()).filter(Boolean);
+      return cleaned.length > 0 ? cleaned : undefined;
+    }
+    return trimmed
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
@@ -186,7 +205,7 @@ export async function auditMilestoneBudgetsAction(payload?: {
     fixVersion,
     kvsState
   });
-  const targetPlatforms = p.targetPlatforms
+  const targetPlatforms = hasExplicitPlatformSelection(p.targetPlatforms)
     ? parsePlatformsParam(p.targetPlatforms)
     : state.targetPlatforms;
 
@@ -243,7 +262,7 @@ export async function evaluatePlatformCertChecklistAction(payload?: {
     fixVersion,
     kvsState
   });
-  const platforms = p.platforms
+  const platforms = hasExplicitPlatformSelection(p.platforms)
     ? parsePlatformsParam(p.platforms)
     : state.targetPlatforms;
 
@@ -266,7 +285,7 @@ export async function evaluatePlatformCertChecklistAction(payload?: {
 export async function validateLocalizationSafetyAction(payload?: {
   issueKey?: string;
   projectKey?: string;
-  localeEntriesJson?: string | LocaleEntryInput[];
+  localeEntriesJson?: string | LocaleEntryInput[] | null;
   requiredLocales?: string | string[];
   sourceLocale?: string;
 }) {
@@ -277,7 +296,12 @@ export async function validateLocalizationSafetyAction(payload?: {
   }
 
   let entries: LocaleEntryInput[];
-  if (p.localeEntriesJson !== undefined && p.localeEntriesJson !== '') {
+  const isOmittedEntries =
+    p.localeEntriesJson === undefined ||
+    p.localeEntriesJson === null ||
+    (typeof p.localeEntriesJson === 'string' && p.localeEntriesJson.trim().length === 0);
+
+  if (!isOmittedEntries) {
     entries = parseLocaleEntriesParam(p.localeEntriesJson);
   } else {
     const inferredProject =
@@ -310,7 +334,6 @@ export async function logCertWaiverAction(
     ruleId?: string;
     rationale?: string;
     expiresAt?: string;
-    context?: ForgeActionContext;
   },
   context?: ForgeActionContext
 ) {
@@ -319,12 +342,9 @@ export async function logCertWaiverAction(
     typeof p.projectKey === 'string' && p.projectKey.trim().length > 0
       ? p.projectKey.trim().toUpperCase()
       : 'GAME';
-  // Security invariant: derive approver identity strictly from authenticated Forge invocation context
+  // Security invariant: derive approver identity strictly from platform-signed Forge `context`
   // AND enforce caller Jira WRITE permissions for the target project before mutating KVS.
-  const approverAccountId = extractCallerAccountId(
-    p as unknown as Record<string, unknown>,
-    context
-  );
+  const approverAccountId = extractCallerAccountId(context);
   if (!approverAccountId) {
     throw new Error(
       'Authenticated Atlassian accountId in Forge invocation context is required to sign a certification waiver.'
@@ -358,7 +378,6 @@ export async function seedDemoMilestoneAction(
   payload?: {
     projectKey?: string;
     confirmOverwrite?: boolean;
-    context?: ForgeActionContext;
   },
   context?: ForgeActionContext
 ) {
@@ -367,10 +386,7 @@ export async function seedDemoMilestoneAction(
     typeof p.projectKey === 'string' && p.projectKey.trim().length > 0
       ? p.projectKey.trim().toUpperCase()
       : 'GAME';
-  const callerAccountId = extractCallerAccountId(
-    p as unknown as Record<string, unknown>,
-    context
-  );
+  const callerAccountId = extractCallerAccountId(context);
   if (!callerAccountId) {
     throw new Error(
       'Authenticated Atlassian accountId in Forge invocation context is required to seed CertGate demo state.'

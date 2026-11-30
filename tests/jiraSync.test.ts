@@ -241,7 +241,8 @@ describe('Jira ADF/label parsing and deterministic KVS merge', () => {
         fields: {
           summary: 'Cloud Save Auto-Sync fixed and verified',
           labels: ['PS5-SAVE-01', 'ram:+1.5gb'],
-          description: 'VRAM: +2 GB | Signed https://studio.atlassian.net/wiki/spaces/CERT/pages/200/PS5',
+          description:
+            'VRAM: +2 GB | Untrusted https://evil.example/r?next=https://studio.atlassian.net/wiki/spaces/FAKE/pages/1 | Signed https://studio.atlassian.net/wiki/spaces/CERT/pages/200/PS5',
           status: { name: 'Done', statusCategory: { key: 'done' } },
           fixVersions: [{ name: 'Patch 1.4.0' }]
         }

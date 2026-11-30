@@ -269,7 +269,7 @@ function inferStatusFromJiraIssue(issue: JiraRawIssue, labels: readonly string[]
 }
 
 function findConfluenceSignoffUrl(urls: readonly string[]): string | undefined {
-  return urls.find((u) => /https:\/\/[^/\s]+\.atlassian\.net\/wiki\/[^\s]+/i.test(u));
+  return urls.find((u) => /^https:\/\/[^/\s]+\.atlassian\.net\/wiki\/[^\s]+$/i.test(u.trim()));
 }
 
 /**

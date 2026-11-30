@@ -6,13 +6,14 @@ import {
   evaluatePlatformCertChecklist
 } from '../src/engine';
 
-const { memoryKvs, resolverHandlers, mockPerms } = vi.hoisted(() => ({
+const { memoryKvs, resolverHandlers, mockPerms, mockLiveIssues } = vi.hoisted(() => ({
   memoryKvs: new Map<string, unknown>(),
   resolverHandlers: new Map<
     string,
     (req: { payload?: unknown; context: unknown }) => Promise<unknown>
   >(),
-  mockPerms: { browse: true, edit: true, admin: true }
+  mockPerms: { browse: true, edit: true, admin: true },
+  mockLiveIssues: new Map<string, { summary: string; fixVersions: Array<{ name: string }> }>()
 }));
 
 vi.mock('@forge/resolver', () => ({
@@ -43,6 +44,24 @@ vi.mock('@forge/api', () => {
           }
         }),
         text: async () => ''
+      };
+    }
+    if (url.startsWith('/rest/api/3/issue/')) {
+      const key = url.slice('/rest/api/3/issue/'.length).split('?')[0]!.toUpperCase();
+      const found = mockLiveIssues.get(key);
+      if (found) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ fields: found }),
+          text: async () => ''
+        };
+      }
+      return {
+        ok: false,
+        status: 404,
+        json: async () => ({}),
+        text: async () => 'Not found'
       };
     }
     return {
@@ -76,6 +95,7 @@ import '../src/resolvers';
 describe('5-platform summary matrix cards & logWaiverFromUi resolver', () => {
   beforeEach(() => {
     memoryKvs.clear();
+    mockLiveIssues.clear();
     mockPerms.browse = true;
     mockPerms.edit = true;
     mockPerms.admin = true;
@@ -310,5 +330,80 @@ describe('5-platform summary matrix cards & logWaiverFromUi resolver', () => {
     await expect(dashFn({ payload: { projectKey: 'SECRET' }, context: authedCtx })).rejects.toThrow(
       /BROWSE_PROJECTS/
     );
+  });
+
+  it('resolves live Jira fixVersion/summary in Issue Panel to prevent cross-milestone save pollution, reflects WAIVED status, reports hasProtectedKvsData accurately, and guards null logWaiverFromUi payload', async () => {
+    const seedFn = resolverHandlers.get('seedPatch14Demo')!;
+    const dashFn = resolverHandlers.get('getProjectDashboard')!;
+    const summaryFn = resolverHandlers.get('getIssueCertSummary')!;
+    const saveBudgetFn = resolverHandlers.get('saveIssueBudget')!;
+    const waiverFn = resolverHandlers.get('logWaiverFromUi')!;
+
+    const baseCtx = {
+      accountId: 'acc-producer-100',
+      extension: { project: { key: 'GAME' }, issue: { key: 'GAME-500' } }
+    };
+
+    // Empty KVS project reports hasProtectedKvsData=false so 1-click demo seed never pops false overwrite warnings
+    const emptyDash = (await dashFn({ payload: {}, context: baseCtx })) as {
+      hasProtectedKvsData: boolean;
+    };
+    expect(emptyDash.hasProtectedKvsData).toBe(false);
+
+    // Seed Patch 1.4.0 demo, then open & save a live Jira issue belonging to Patch 1.5.0
+    await seedFn({ payload: {}, context: baseCtx });
+    mockLiveIssues.set('GAME-500', {
+      summary: 'Next-Gen Water Shader Pass',
+      fixVersions: [{ name: 'Patch 1.5.0' }]
+    });
+
+    const issueSummary15 = (await summaryFn({ payload: {}, context: baseCtx })) as {
+      fixVersion: string;
+    };
+    expect(issueSummary15.fixVersion).toBe('Patch 1.5.0');
+
+    const saved15 = (await saveBudgetFn({
+      payload: { vramDeltaMb: 500, ramDeltaMb: 100, packageSizeDeltaMb: 10, shaderVariantDelta: 400 },
+      context: baseCtx
+    })) as { entry: { fixVersion: string; summary: string } };
+    expect(saved15.entry.fixVersion).toBe('Patch 1.5.0');
+    expect(saved15.entry.summary).toBe('Next-Gen Water Shader Pass');
+
+    // Patch 1.4.0 budget MUST remain untouched by the Patch 1.5.0 save (still 5 demo tickets, not 6)
+    const patch14Dash = (await dashFn({
+      payload: { fixVersion: 'Patch 1.4.0' },
+      context: baseCtx
+    })) as { budgetAudit: { evaluatedTicketCount: number } };
+    expect(patch14Dash.budgetAudit.evaluatedTicketCount).toBe(5);
+
+    // Waiving SDV-001 flips GAME-103 Issue Panel linkedRules entry to WAIVED and sets hasProtectedKvsData=true
+    await waiverFn({
+      payload: {
+        projectKey: 'GAME',
+        fixVersion: 'Patch 1.4.0',
+        ruleId: 'SDV-001',
+        rationale: 'Executive Producer waived SDV-001 for Patch 1.4.0 hotfix window.'
+      },
+      context: baseCtx
+    });
+
+    const afterWaiverDash = (await dashFn({ payload: {}, context: baseCtx })) as {
+      hasProtectedKvsData: boolean;
+    };
+    expect(afterWaiverDash.hasProtectedKvsData).toBe(true);
+
+    const g103Summary = (await summaryFn({
+      payload: { issueKey: 'GAME-103' },
+      context: { accountId: 'acc-producer-100', extension: { project: { key: 'GAME' }, issue: { key: 'GAME-103' } } }
+    })) as { linkedRules: Array<{ ruleId: string; status: string }> };
+    expect(g103Summary.linkedRules.find((r) => r.ruleId === 'SDV-001')?.status).toBe('WAIVED');
+
+    // Undefined payload in logWaiverFromUi returns clean ERROR payload instead of raw TypeError
+    const nullPayloadRes = (await waiverFn({
+      payload: undefined,
+      context: baseCtx
+    })) as { status: string; error?: string };
+    expect(nullPayloadRes.status).toBe('ERROR');
+    expect(nullPayloadRes.error).toContain('fixVersion is required');
   });
 });

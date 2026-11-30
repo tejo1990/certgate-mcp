@@ -128,6 +128,76 @@ export async function assertJiraProjectAccess(
   }
 }
 
+export interface LiveJiraIssueMetadata {
+  issueKey: string;
+  summary?: string;
+  fixVersions: string[];
+}
+
+/**
+ * Fetches live `fixVersions` and `summary` for a single Jira issue via
+ * `GET /rest/api/3/issue/{issueKey}?fields=fixVersions,summary` (`api.asUser()` ONLY).
+ * - Fails closed (`JiraAuthorizationError`) on HTTP 401/403 or OAuth consent denials.
+ * - Returns `null` cleanly if the issue only exists in demo KVS (HTTP 404) or on transient errors.
+ */
+export async function fetchJiraIssueMetadata(
+  issueKey: string
+): Promise<LiveJiraIssueMetadata | null> {
+  const normalizedIssue = issueKey.trim().toUpperCase();
+  if (!normalizedIssue || typeof api.asUser !== 'function') {
+    return null;
+  }
+
+  let response: Awaited<ReturnType<ReturnType<typeof api.asUser>['requestJira']>>;
+  try {
+    response = await api
+      .asUser()
+      .requestJira(route`/rest/api/3/issue/${normalizedIssue}?fields=fixVersions,summary`, {
+        method: 'GET',
+        headers: { Accept: 'application/json' }
+      });
+  } catch (err) {
+    if (isAuthOrConsentError(err)) {
+      const msg = err instanceof Error ? err.message : String(err);
+      throw new JiraAuthorizationError(
+        `Authentication or OAuth consent required to inspect Jira issue ${normalizedIssue} (${msg}).`,
+        normalizedIssue.split('-')[0] || '',
+        401
+      );
+    }
+    return null;
+  }
+
+  if (response.status === 401 || response.status === 403) {
+    throw new JiraAuthorizationError(
+      `Access denied: authenticated user lacks permission to view Jira issue ${normalizedIssue} (HTTP ${response.status}).`,
+      normalizedIssue.split('-')[0] || '',
+      response.status
+    );
+  }
+
+  if (!response.ok) {
+    return null;
+  }
+
+  const data = (await response.json()) as {
+    fields?: {
+      summary?: string | null;
+      fixVersions?: Array<{ name?: string | null }> | null;
+    } | null;
+  };
+  const summary = data?.fields?.summary?.trim() || undefined;
+  const fixVersions = (data?.fields?.fixVersions ?? [])
+    .map((v) => v?.name?.trim())
+    .filter((name): name is string => Boolean(name));
+
+  return {
+    issueKey: normalizedIssue,
+    summary,
+    fixVersions
+  };
+}
+
 async function executeSearchRequest(
   body: Record<string, unknown>,
   projectKey: string

@@ -11,10 +11,15 @@ import {
 import {
   appendProjectWaiver,
   getProjectState,
+  hasProtectedProjectData,
   seedDemoProjectState,
   upsertTicketBudget
 } from '../storage/certStore';
-import { assertJiraProjectAccess, syncProjectStateWithJira } from '../jira/liveSync';
+import {
+  assertJiraProjectAccess,
+  fetchJiraIssueMetadata,
+  syncProjectStateWithJira
+} from '../jira/liveSync';
 
 const resolver = new Resolver();
 
@@ -80,6 +85,7 @@ async function buildDashboardPayload(projectKey: string, requestedFixVersion?: s
 
   return {
     state,
+    hasProtectedKvsData: hasProtectedProjectData(kvsState),
     jiraSync: syncMeta,
     platformSummaryCards,
     budgetAudit,
@@ -149,6 +155,27 @@ resolver.define('seedPatch14Demo', async ({ payload, context }) => {
   return buildDashboardPayload(projectKey);
 });
 
+function resolveTicketFixVersion(params: {
+  explicitFixVersion?: string;
+  liveFixVersions?: readonly string[];
+  existingKvsFixVersion?: string;
+  projectFixVersion: string;
+}): string {
+  const explicit = params.explicitFixVersion?.trim();
+  if (explicit) return explicit;
+  const live = params.liveFixVersions ?? [];
+  if (live.length > 0) {
+    if (params.existingKvsFixVersion && live.includes(params.existingKvsFixVersion)) {
+      return params.existingKvsFixVersion;
+    }
+    if (live.includes(params.projectFixVersion)) {
+      return params.projectFixVersion;
+    }
+    return live[0]!;
+  }
+  return params.existingKvsFixVersion || params.projectFixVersion;
+}
+
 resolver.define('getIssueCertSummary', async ({ payload, context }) => {
   const p = (payload ?? {}) as { projectKey?: string; issueKey?: string };
   const ctx = (context ?? {}) as Record<string, unknown>;
@@ -157,7 +184,12 @@ resolver.define('getIssueCertSummary', async ({ payload, context }) => {
   await assertJiraProjectAccess(projectKey, 'BROWSE');
   const kvsState = await getProjectState(projectKey);
   const existingKvsTicket = kvsState.tickets.find((t) => t.issueKey === issueKey);
-  const targetFixVersion = existingKvsTicket?.fixVersion || kvsState.fixVersion;
+  const liveIssueMeta = await fetchJiraIssueMetadata(issueKey);
+  const targetFixVersion = resolveTicketFixVersion({
+    liveFixVersions: liveIssueMeta?.fixVersions,
+    existingKvsFixVersion: existingKvsTicket?.fixVersion,
+    projectFixVersion: kvsState.fixVersion
+  });
 
   const { state, syncMeta } = await syncProjectStateWithJira({
     projectKey: kvsState.projectKey,
@@ -166,12 +198,36 @@ resolver.define('getIssueCertSummary', async ({ payload, context }) => {
   });
 
   const ticket = state.tickets.find((t) => t.issueKey === issueKey) ?? existingKvsTicket ?? null;
-  const effectiveFixVersion = ticket?.fixVersion || state.fixVersion;
-  const linkedRules = state.evidence.filter(
-    (e) =>
-      (!e.fixVersion || e.fixVersion === effectiveFixVersion) &&
-      e.jiraIssueKeys.includes(issueKey)
+  const effectiveFixVersion =
+    liveIssueMeta && liveIssueMeta.fixVersions.length > 0
+      ? targetFixVersion
+      : ticket?.fixVersion || state.fixVersion;
+
+  const certAudit = evaluatePlatformCertChecklist({
+    projectKey: state.projectKey,
+    fixVersion: effectiveFixVersion,
+    platforms: state.targetPlatforms,
+    evidence: state.evidence,
+    waivers: state.waivers
+  });
+  const waivedRuleIds = new Set(
+    certAudit.platforms
+      .flatMap((plat) => plat.evaluations)
+      .filter((ev) => ev.state === 'WAIVED')
+      .map((ev) => ev.ruleId)
   );
+
+  const linkedRules = state.evidence
+    .filter(
+      (e) =>
+        (!e.fixVersion || e.fixVersion === effectiveFixVersion) &&
+        e.jiraIssueKeys.includes(issueKey)
+    )
+    .map((e) =>
+      waivedRuleIds.has(e.ruleId)
+        ? { ...e, status: 'WAIVED' as const }
+        : e
+    );
   const localeEntries: LocaleEntryInput[] = state.localeSamplesByIssue[issueKey] ?? [];
   const localeAudit =
     localeEntries.length > 0
@@ -240,6 +296,7 @@ resolver.define('saveIssueBudget', async ({ payload, context }) => {
   await assertJiraProjectAccess(projectKey, 'WRITE');
   const current = await getProjectState(projectKey);
   const existingTicket = current.tickets.find((t) => t.issueKey === issueKey);
+  const liveIssueMeta = await fetchJiraIssueMetadata(issueKey);
 
   const parseFiniteDelta = (val: unknown, label: string): number => {
     const num = Number(val);
@@ -249,10 +306,21 @@ resolver.define('saveIssueBudget', async ({ payload, context }) => {
     return num;
   };
 
+  const resolvedFixVersion = resolveTicketFixVersion({
+    explicitFixVersion: p.fixVersion,
+    liveFixVersions: liveIssueMeta?.fixVersions,
+    existingKvsFixVersion: existingTicket?.fixVersion,
+    projectFixVersion: current.fixVersion
+  });
+
   const entry: TicketBudgetEntry = {
     issueKey,
-    summary: p.summary?.trim() || existingTicket?.summary || `${issueKey} declared asset budget`,
-    fixVersion: p.fixVersion?.trim() || existingTicket?.fixVersion || current.fixVersion,
+    summary:
+      p.summary?.trim() ||
+      liveIssueMeta?.summary ||
+      existingTicket?.summary ||
+      `${issueKey} declared asset budget`,
+    fixVersion: resolvedFixVersion,
     vramDeltaMb: parseFiniteDelta(p.vramDeltaMb, 'vramDeltaMb'),
     ramDeltaMb: parseFiniteDelta(p.ramDeltaMb, 'ramDeltaMb'),
     packageSizeDeltaMb: parseFiniteDelta(p.packageSizeDeltaMb, 'packageSizeDeltaMb'),
@@ -268,14 +336,14 @@ resolver.define('saveIssueBudget', async ({ payload, context }) => {
 });
 
 resolver.define('logWaiverFromUi', async ({ payload, context }) => {
-  const p = payload as {
+  const p = (payload ?? {}) as {
     projectKey?: string;
-    fixVersion: string;
-    ruleId: string;
-    rationale: string;
+    fixVersion?: string;
+    ruleId?: string;
+    rationale?: string;
     expiresAt?: string;
   };
-  const ctx = context as Record<string, unknown>;
+  const ctx = (context ?? {}) as Record<string, unknown>;
   const projectKey = extractProjectKey(ctx, p.projectKey);
   // Security invariant (fail-closed): NEVER fall back to a hardcoded/spoofed approver ID.
   const accountId = extractAuthenticatedAccountId(ctx);
@@ -289,15 +357,18 @@ resolver.define('logWaiverFromUi', async ({ payload, context }) => {
 
   try {
     await assertJiraProjectAccess(projectKey, 'WRITE');
+    const fixVersion = typeof p.fixVersion === 'string' ? p.fixVersion : '';
+    const ruleId = typeof p.ruleId === 'string' ? p.ruleId : '';
+    const rationale = typeof p.rationale === 'string' ? p.rationale : '';
     const { waiver } = await appendProjectWaiver({
       projectKey,
-      fixVersion: p.fixVersion,
-      ruleId: p.ruleId,
+      fixVersion,
+      ruleId,
       approverAccountId: accountId,
-      rationale: p.rationale,
+      rationale,
       expiresAt: typeof p.expiresAt === 'string' ? p.expiresAt.trim() || undefined : undefined
     });
-    const dashboard = await buildDashboardPayload(projectKey, p.fixVersion);
+    const dashboard = await buildDashboardPayload(projectKey, fixVersion);
     return { status: 'WAIVER_RECORDED', waiver, dashboard };
   } catch (err) {
     return {

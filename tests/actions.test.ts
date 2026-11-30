@@ -127,18 +127,54 @@ describe('Forge Rovo/MCP action handlers (with mocked Forge KVS)', () => {
     ).rejects.toThrow(/Authenticated Atlassian accountId/);
   });
 
-  it('supports Rovo payload.context.principal.accountId, protects signed waivers from accidental demo seed wipe, validates malformed JSON, and isolates cross-milestone baselines', async () => {
+  it('rejects untrusted payload.context spoofing, accepts platform-signed context.principal.accountId, handles null/whitespace localeEntriesJson & JSON requiredLocales, and protects signed waivers', async () => {
     await seedDemoMilestoneAction({ projectKey: 'GAME' }, { accountId: 'acc-seed-01' });
 
-    // Rovo runtime can inject caller context under payload.context
-    const rovoWaiver = await logCertWaiverAction({
+    // Security invariant: untrusted payload.context must NEVER be trusted for approver attribution
+    await expect(
+      logCertWaiverAction({
+        projectKey: 'GAME',
+        fixVersion: 'Patch 1.4.0',
+        ruleId: 'SDV-001',
+        rationale: 'Attempting spoofed approver attribution via payload.context.',
+        context: { principal: { accountId: 'acc-spoofed-ep' } }
+      } as unknown as Parameters<typeof logCertWaiverAction>[0])
+    ).rejects.toThrow(/Authenticated Atlassian accountId/);
+
+    // Platform-signed 2nd parameter context.principal.accountId succeeds cleanly
+    const rovoWaiver = await logCertWaiverAction(
+      {
+        projectKey: 'GAME',
+        fixVersion: 'Patch 1.4.0',
+        ruleId: 'SDV-001',
+        rationale: 'Approved via platform-signed Forge context.principal.accountId.'
+      },
+      { principal: { accountId: 'acc-rovo-42' } }
+    );
+    expect(rovoWaiver.waiver.approverAccountId).toBe('acc-rovo-42');
+
+    // Optional localeEntriesJson sent as JSON null or whitespace falls back cleanly to stored KVS entries
+    const locNull = await validateLocalizationSafetyAction({
+      issueKey: 'GAME-104',
+      localeEntriesJson: null,
+      requiredLocales: '["en","ko"]'
+    });
+    expect(locNull.checkedKeys).toBe(2);
+    expect(locNull.requiredLocales).toEqual(['en', 'ko']);
+
+    const locWhitespace = await validateLocalizationSafetyAction({
+      issueKey: 'GAME-104',
+      localeEntriesJson: '   '
+    });
+    expect(locWhitespace.checkedKeys).toBe(2);
+
+    // Whitespace targetPlatforms preserves project targetPlatforms cleanly
+    const whitespacePlatforms = await auditMilestoneBudgetsAction({
       projectKey: 'GAME',
       fixVersion: 'Patch 1.4.0',
-      ruleId: 'SDV-001',
-      rationale: 'Approved via Rovo action payload.context attribution.',
-      context: { principal: { accountId: 'acc-rovo-42' } }
+      targetPlatforms: '   '
     });
-    expect(rovoWaiver.waiver.approverAccountId).toBe('acc-rovo-42');
+    expect(whitespacePlatforms.platforms).toHaveLength(5);
 
     // Re-seeding over signed waivers fails closed unless confirmOverwrite is strictly true (string "false" must NOT overwrite)
     await expect(
